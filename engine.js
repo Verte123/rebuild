@@ -291,7 +291,7 @@
   }
 
   function newState() {
-    return { v: 1, settings: defaultSettings(), sessions: [], active: null, block: null, custom: [], prefs: { fav: {}, excluded: {}, inc: {}, stretchExcluded: {} }, mobility: [], stretchActive: null };
+    return { v: 1, settings: defaultSettings(), sessions: [], active: null, block: null, custom: [], prefs: { fav: {}, excluded: {}, inc: {}, stretchExcluded: {} }, mobility: [], stretchActive: null, hips: [], hipSkips: [] };
   }
 
   // Bring an older or partial state up to the current shape.
@@ -305,6 +305,8 @@
     out.mobility = Array.isArray(s.mobility) ? s.mobility : [];
     out.sessions = Array.isArray(s.sessions) ? s.sessions : [];
     out.custom = Array.isArray(s.custom) ? s.custom : [];
+    out.hips = Array.isArray(s.hips) ? s.hips : [];
+    out.hipSkips = Array.isArray(s.hipSkips) ? s.hipSkips : [];
     return out;
   }
 

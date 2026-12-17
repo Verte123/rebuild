@@ -6,7 +6,7 @@ Rebuild is a small web app that builds a gym session to fit the time you have, p
 
 **What is in the folder**
 
-`index.html`, `app.js`, `engine.js`, `guides.js` and `stretch.js` are the app itself. `cloud.js`, `firebase.js` and `cloud-config.js` handle cloud saving. `sw.js` and `manifest.webmanifest` let it install to the home screen and work without signal. The `icons` and `fonts` folders hold the app icon and the number typeface. This file is only instructions and is not needed by the app.
+`index.html`, `app.js`, `engine.js`, `guides.js`, `stretch.js` and `hip.js` are the app itself. `cloud.js`, `firebase.js` and `cloud-config.js` handle cloud saving. `sw.js` and `manifest.webmanifest` let it install to the home screen and work without signal. The `icons` folder holds the app icon. (The `fonts` folder is no longer used: the app now uses the iPhone's own rounded font.) This file is only instructions and is not needed by the app.
 
 **Step 1: put it on GitHub Pages (about ten minutes, easiest on your PC)**
 
@@ -84,3 +84,8 @@ Upload the replacement files to the same repository, overwriting the old ones, a
 **Known limits**
 
 The rest and stretch timers count from timestamps, so they are correct when you return to the app, but iOS pauses web apps when the screen locks, so the beeps only sound while the app is open. Keep the screen on during a session (Setup has a switch for this; Apple added support for it in home-screen web apps in iOS 18.4). Session and stretch plans are general training guidance, not medical advice; stop anything that causes pain and check with your physio.
+
+**Hip and lower back check**
+
+Each morning after a Rebuild gym session, Home asks how stiff your hip and lower back are (1 = none, 10 = severe). After a day with no Rebuild session it asks "Trained yesterday?" first, so training elsewhere (rugby, a run) can be noted too. Scores, a chart with training days marked, a printable GP or physio report (Print, then Save to Files as a PDF) and a CSV file are on the Progress tab. The check can be switched off in Setup. Checks are saved with cloud saving and included in "Copy the last 14 days for Claude".
+

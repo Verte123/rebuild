@@ -173,6 +173,7 @@
     const lastT = last ? (last.totals || E.sessionTotals(state, last)) : null;
     view.innerHTML = `
       <p class="sub" style="margin:14px 0 0">${today}</p>
+      ${hipCard(now)}
       <div class="row" style="align-items:baseline;margin-top:2px"><h2 class="grow" style="margin:0">This week</h2><span class="sub"><b class="num" style="font-size:22px;color:var(--ink)">${d.weekSessions}</b> of ${d.goal} sessions</span></div>
       ${weekStrip(d)}
       <div class="tiles">
@@ -747,6 +748,152 @@
       <div class="row" style="margin-top:8px"><button type="button" class="btn ghost danger grow" data-action="hist-del" data-id="${id}">Delete session</button><button type="button" class="btn grow" data-action="close-sheet">Close</button></div>`);
   }
 
+  /* ------------------------------------------------------------ hip and lower back */
+  const H = window.Hip;
+  const hipName = s => E.sessionName(s);
+  const one = v => v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1);
+  const localInput = t => { const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  function hipCard(now) {
+    const c = H.card(state, now, hipName);
+    if (!c) return '';
+    if (c.kind === 'rate') return `<section class="hipcard"><p class="hip-k">Hip and lower back</p>
+      <p class="strong">You trained yesterday: ${esc(c.workout)}.</p><p class="small">How stiff are your hip and lower back this morning?</p>
+      <div class="row" style="margin-top:10px"><button type="button" class="btn primary grow" data-action="hip-rate" data-v="1">Rate stiffness</button><button type="button" class="btn" data-action="hip-skip">Not today</button></div></section>`;
+    return `<section class="hipcard"><p class="hip-k">Hip and lower back</p>
+      <p class="strong">Trained yesterday?</p><p class="small">If you did, rate your hip and lower back stiffness this morning.</p>
+      <div class="row" style="margin-top:10px"><button type="button" class="btn primary grow" data-action="hip-rate" data-v="1">Yes</button><button type="button" class="btn grow" data-action="hip-skip">No</button></div>
+      <button type="button" class="linkish" data-action="hip-rate" data-v="0">Rested, but rate it anyway</button></section>`;
+  }
+  // The entry sheet. `id` edits an existing check; `trained` presets the answer for a new one.
+  function hipSheet(id, trained) {
+    const now = Date.now(), h = id ? (state.hips || []).find(x => x.id === id) : null;
+    const t = h ? h.t : now, score = h ? h.score : 3;
+    const done = H.trainingDayBefore(state, t, hipName);
+    const tr = h ? h.trained : (done.length ? true : trained);
+    const activity = h && h.trained ? (done.length ? (h.workout || '').split('; ').slice(1).join('; ') : h.workout) : '';
+    const recent = Array.from(new Set(list2(state.hips).filter(x => x.trained && x.workout && !(x.sessionIds || []).length).map(x => x.workout))).slice(0, 4);
+    openSheet(`<h3>Hip and lower back</h3><p class="small">How stiff are they? 1 = no stiffness, 10 = severe.</p>
+      <div class="hipscore"><b class="num" id="hip-n">${score}</b><span id="hip-w">${hipWord(score)}</span></div>
+      <input type="range" min="1" max="10" step="1" value="${score}" id="hip-score" aria-label="Stiffness, 1 to 10">
+      <div class="hipscale"><span>1 none</span><span>10 severe</span></div>
+      <label class="field"><span>When</span><input type="datetime-local" id="hip-t" value="${localInput(t)}" max="${localInput(now)}"></label>
+      <div id="hip-trained">${hipTrainedPart(t, tr, activity, recent)}</div>
+      <label class="field"><span>Notes (optional)</span><textarea id="hip-notes" style="min-height:80px" placeholder="e.g. tight getting out of bed, eased after ten minutes">${esc(h ? h.notes : '')}</textarea></label>
+      <button type="button" class="btn primary block" data-action="hip-save" data-id="${id || ''}">Save</button>
+      <div class="row" style="margin-top:8px">${h ? `<button type="button" class="btn ghost danger grow" data-action="hip-del" data-id="${h.id}">Delete</button>` : ''}<button type="button" class="btn grow" data-action="close-sheet">Cancel</button></div>`);
+    const r = $('#hip-score');
+    r.addEventListener('input', () => { $('#hip-n').textContent = r.value; $('#hip-w').textContent = hipWord(+r.value); });
+    $('#hip-t').addEventListener('change', () => {
+      const tt = new Date($('#hip-t').value).getTime(); if (isNaN(tt)) return;
+      const cur = $('#hip-trained'), sel = cur.querySelector('[aria-pressed="true"]');
+      cur.innerHTML = hipTrainedPart(tt, sel ? sel.dataset.v === '1' : null, ($('#hip-act') || {}).value || '', recent);
+    });
+  }
+  function list2(a) { return (a || []).slice().sort((x, y) => y.t - x.t); }
+  function hipWord(n) { return n <= 2 ? 'None or barely any' : n <= 4 ? 'Mild' : n <= 6 ? 'Moderate' : n <= 8 ? 'Marked' : 'Severe'; }
+  function hipTrainedPart(t, trained, activity, recent) {
+    const done = H.trainingDayBefore(state, t, hipName);
+    if (done.length) return `<div class="panel tight" style="margin:6px 0 4px"><p class="lbl">Training the day before</p><p class="strong">${esc(done.map(d => d.text).join(' and '))}</p></div>
+      <label class="field"><span>Anything else that day? (optional)</span><input type="text" id="hip-act" value="${esc(activity)}" placeholder="e.g. rugby coaching, a long walk"></label>`;
+    return `<p class="lbl" style="margin-top:12px">Trained the day before?</p>
+      <div class="seg" role="group" aria-label="Trained the day before"><button type="button" data-action="hip-tr" data-v="1" aria-pressed="${trained === true}">Yes</button><button type="button" data-action="hip-tr" data-v="0" aria-pressed="${trained === false}">No</button></div>
+      <label class="field" id="hip-act-f" ${trained === true ? '' : 'hidden'}><span>What did you do?</span><input type="text" id="hip-act" value="${esc(activity)}" placeholder="e.g. rugby training, a run, gym elsewhere"></label>
+      ${recent.length ? `<div class="chips" id="hip-recent" ${trained === true ? '' : 'hidden'}>${recent.map(w => `<button type="button" class="chip" data-action="hip-act" data-v="${esc(w)}">${esc(w)}</button>`).join('')}</div>` : ''}`;
+  }
+  function hipSaveFromSheet(id) {
+    const t = new Date($('#hip-t').value).getTime();
+    if (isNaN(t)) { toast('Pick a date and time.'); return; }
+    if (t > Date.now() + 60000) { toast('That time is in the future.'); return; }
+    const sel = document.querySelector('#hip-trained [aria-pressed="true"]');
+    const trained = sel ? sel.dataset.v === '1' : null;
+    const existing = !id && H.checkOn(state, t);
+    if (existing && !confirm(`There is already a check for ${dLong(t)} (score ${existing.score}). Replace it?`)) return;
+    H.save(state, { id: id || null, t, score: +$('#hip-score').value, notes: $('#hip-notes').value, trained, activity: ($('#hip-act') || {}).value || '' }, Date.now(), hipName);
+    save(true); closeSheet(); render(); toast('Hip check saved.');
+  }
+  function hipChart(rows, now, days) {
+    const W = chartW(), Ht = 200, m = { l: 28, r: 12, t: 12, b: 28 };
+    const x1 = H.startOfDay(now) + E.DAY, x0 = hipStart(rows, now, days);
+    const X = t => m.l + (t - x0) / ((x1 - x0) || 1) * (W - m.l - m.r), Y = v => Ht - m.b - (v - 0) / 10 * (Ht - m.t - m.b);
+    const P = rows.map(r => ({ x: X(r.t), y: Y(r.score), r }));
+    charts.hip = { pts: P };
+    const gym = (state.sessions || []).filter(s => s.end && s.end >= x0 && s.end < x1);
+    const path = P.map((p, i) => (i ? 'L' : 'M') + p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join(' ');
+    return `<div class="chart" data-chart="hip"><svg viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Hip and lower back stiffness, ${rows.length} checks">
+      ${[0, 2, 4, 6, 8, 10].map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${v}</text>`).join('')}
+      ${gym.map(s => `<rect x="${(X(H.startOfDay(s.end)) ).toFixed(1)}" y="${Ht - m.b + 4}" width="${Math.max(2, X(H.startOfDay(s.end) + E.DAY) - X(H.startOfDay(s.end)) - 1).toFixed(1)}" height="5" rx="1.5" fill="var(--series-2)"/>`).join('')}
+      <text x="${m.l}" y="${Ht - 4}" font-size="11" fill="var(--muted)">${dShort(x0)}</text><text x="${W - m.r}" y="${Ht - 4}" font-size="11" fill="var(--muted)" text-anchor="end">${dShort(now)}</text>
+      ${P.length > 1 ? `<path d="${path}" fill="none" stroke="var(--series)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" opacity=".55"/>` : ''}
+      ${P.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="5" fill="${p.r.trained === true ? 'var(--series)' : 'var(--surface)'}" stroke="var(--series)" stroke-width="2"/>`).join('')}
+    </svg><div class="tip"></div></div>
+    <div class="legend"><span><i style="background:var(--series);border-radius:50%"></i>Trained the day before</span><span><i style="background:var(--surface);border:2px solid var(--series);border-radius:50%"></i>Rest day before</span><span><i style="background:var(--series-2)"></i>Rebuild gym session</span></div>`;
+  }
+  // Chart start: the period's first day, but no earlier than just before the first check, so a short history isn't squashed.
+  function hipStart(rows, now, days) {
+    const first = rows.length ? H.addDays(rows[0].t, -1) : H.addDays(now, -29);
+    return days ? Math.max(H.addDays(now, -(days - 1)), first) : first;
+  }
+  function hipSection(now) {
+    const days = ui.hipDays || 30;
+    const rows = H.inRange(state, days === 'all' ? 0 : days, now), st = H.stats(rows), last = H.list(state).slice(-1)[0];
+    return `<section class="panel"><div class="row" style="align-items:baseline"><h4 class="grow" style="margin:0">Hip and lower back</h4><button type="button" class="linkish" data-action="hip-rate" data-v="">Add a check</button></div>
+      ${!H.list(state).length ? `<p class="sub" style="margin-top:8px">No checks yet. Each morning after training, Home asks how stiff your hip and lower back are, so you can see how training affects them.</p>` : `
+      <div class="seg" role="group" aria-label="Period" style="margin:10px 0">${[[30, '30 days'], [90, '90 days'], ['all', 'All']].map(([v, l]) => `<button type="button" data-action="hip-days" data-v="${v}" aria-pressed="${String(days) === String(v)}">${l}</button>`).join('')}</div>
+      <div class="statline"><div><b>${one(st.average)}</b><span>average</span></div><div><b>${one(st.afterTraining)}</b><span>after training</span></div><div><b>${one(st.afterRest)}</b><span>after rest</span></div></div>
+      ${rows.length ? hipChart(rows, now, days === 'all' ? 0 : days) : '<p class="small">No checks in this period.</p>'}
+      ${last ? `<p class="small" style="margin-top:8px">Latest: ${last.score} on ${dShort(last.t)}.</p>` : ''}
+      <div class="row wrap" style="margin-top:10px"><button type="button" class="btn sm grow" data-action="hip-list">All checks</button><button type="button" class="btn sm grow" data-action="hip-report">GP report</button><button type="button" class="btn sm grow" data-action="hip-csv">CSV file</button></div>`}
+    </section>`;
+  }
+  function hipListSheet() {
+    const rows = list2(state.hips);
+    openSheet(`<h3>Hip and lower back checks</h3><p class="small">Tap one to change or delete it.</p>
+      ${rows.map(r => `<button type="button" class="opt" data-action="hip-edit" data-id="${r.id}"><b><span class="num">${r.score}</span> · ${dLong(r.t)}</b><span>${r.trained === true ? 'Trained the day before' + (r.workout ? ': ' + esc(r.workout) : '') : r.trained === false ? 'Rest day before' : 'Training not recorded'}${r.notes ? ' · ' + esc(r.notes) : ''}</span></button>`).join('') || '<p class="sub">No checks yet.</p>'}
+      <div style="height:12px"></div><button type="button" class="btn block" data-action="close-sheet">Close</button>`);
+  }
+  async function hipCSV() {
+    const rows = H.list(state);
+    const name = `hip-and-lower-back-${new Date().toISOString().slice(0, 10)}.csv`;
+    await shareFile(H.csv(rows), name, 'text/csv', 'Hip and lower back checks');
+  }
+  async function shareFile(text, name, type, title) {
+    try {
+      const file = new File([text], name, { type });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  // A plain, printable page over the app. Print gives "Save to Files" as a PDF on the iPhone.
+  function hipReport(days) {
+    ui.reportDays = days || ui.reportDays || 90;
+    const now = Date.now(), d = ui.reportDays === 'all' ? 0 : ui.reportDays;
+    const rows = H.inRange(state, d, now), st = H.stats(rows);
+    const range = rows.length ? `${dLong(rows[0].t)} to ${dLong(rows[rows.length - 1].t)}` : 'No checks in this period';
+    const W = 520, Ht = 190, m = { l: 26, r: 8, t: 10, b: 22 };
+    const x1 = H.startOfDay(now) + E.DAY, x0 = hipStart(rows, now, d);
+    const X = t => m.l + (t - x0) / ((x1 - x0) || 1) * (W - m.l - m.r), Y = v => Ht - m.b - v / 10 * (Ht - m.t - m.b);
+    const svg = `<svg viewBox="0 0 ${W} ${Ht}" class="rep-chart">${[0, 2, 4, 6, 8, 10].map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ddd"/><text x="${m.l - 5}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="#666">${v}</text>`).join('')}
+      <text x="${m.l}" y="${Ht - 4}" font-size="10" fill="#666">${dShort(x0)}</text><text x="${W - m.r}" y="${Ht - 4}" font-size="10" fill="#666" text-anchor="end">${dShort(now)}</text>
+      ${rows.length > 1 ? `<path d="${rows.map((r, i) => (i ? 'L' : 'M') + X(r.t).toFixed(1) + ' ' + Y(r.score).toFixed(1)).join(' ')}" fill="none" stroke="#1B2A04" stroke-width="1.5" opacity=".5"/>` : ''}
+      ${rows.map(r => `<circle cx="${X(r.t).toFixed(1)}" cy="${Y(r.score).toFixed(1)}" r="4" fill="${r.trained === true ? '#1B2A04' : '#fff'}" stroke="#1B2A04" stroke-width="1.5"/>`).join('')}</svg>`;
+    let el = document.getElementById('report');
+    if (!el) { el = document.createElement('div'); el.id = 'report'; document.body.appendChild(el); }
+    el.innerHTML = `<div class="rep-bar noprint"><button type="button" class="btn" data-action="report-close">Close</button><button type="button" class="btn primary" data-action="report-print">Print or save as PDF</button></div>
+      <div class="seg noprint" style="margin:0 0 16px">${[[30, '30 days'], [90, '90 days'], [365, 'A year'], ['all', 'All']].map(([v, l]) => `<button type="button" data-action="report-days" data-v="${v}" aria-pressed="${String(ui.reportDays) === String(v)}">${l}</button>`).join('')}</div>
+      <h1>Hip and lower back stiffness</h1>
+      <p>Morning stiffness in the hip and lower back, scored 1 (none) to 10 (severe). ${range}.</p>
+      <table class="rep-stats"><tr><td>Checks</td><td>${st.count}</td><td>Average</td><td>${one(st.average)}</td></tr><tr><td>After a training day</td><td>${one(st.afterTraining)}</td><td>After a rest day</td><td>${one(st.afterRest)}</td></tr></table>
+      ${rows.length ? svg + '<p class="rep-key">Filled points: trained the day before. Open points: rest day before.</p>' : ''}
+      <table class="rep-table"><thead><tr><th>Date</th><th>Score</th><th>Training the day before</th><th>Notes</th></tr></thead><tbody>
+      ${rows.slice().reverse().map(r => `<tr><td>${new Date(r.t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}<br><small>${new Date(r.t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</small></td><td><b>${r.score}</b></td><td>${r.trained === true ? esc(r.workout || 'Yes') : r.trained === false ? 'Rest' : ''}</td><td>${esc(r.notes || '')}</td></tr>`).join('')}
+      </tbody></table>
+      <p class="rep-foot">Made with Rebuild on ${dLong(now)}. Self-recorded scores, not a clinical assessment.</p>`;
+    document.body.classList.add('reporting'); window.scrollTo(0, 0);
+  }
+  function closeReport() { document.body.classList.remove('reporting'); const el = document.getElementById('report'); if (el) el.remove(); render(); }
+
   /* ------------------------------------------------------------ progress */
   const charts = {};
   function chartW() { return Math.max(260, Math.min(560, document.documentElement.clientWidth) - 64); }
@@ -851,8 +998,8 @@
 
   function renderProgress() {
     const done = state.sessions.filter(s => s.end);
-    if (!done.length) { view.innerHTML = `<h2>Progress</h2><div class="empty"><p>Charts appear after your first session.</p><p class="sub">You'll see estimated strength for each exercise, sets per muscle group, training days and weekly volume.</p></div>`; return; }
     const now = Date.now();
+    if (!done.length) { view.innerHTML = `<h2>Progress</h2>${hipSection(now)}<div class="empty"><p>Training charts appear after your first session.</p><p class="sub">You'll see estimated strength for each exercise, sets per muscle group, training days and weekly volume.</p></div>`; bindCharts(); return; }
     const recent = done.filter(s => now - s.end < 28 * DAY);
     const sets28 = recent.reduce((t, s) => t + (s.totals || E.sessionTotals(state, s)).sets, 0);
     const mins = recent.map(s => (s.totals || E.sessionTotals(state, s)).minutes).filter(x => x != null);
@@ -866,6 +1013,8 @@
     view.innerHTML = `<h2>Progress</h2>
       <p class="sub">Last four weeks</p>
       <div class="statline"><div><b>${recent.length}</b><span>sessions</span></div><div><b>${sets28}</b><span>sets</span></div><div><b>${mins.length ? Math.round(mins.reduce((a, b) => a + b, 0) / mins.length) : '—'}</b><span>average minutes</span></div></div>
+
+      ${hipSection(now)}
 
       <section class="panel"><h4 style="margin-top:0">Strength by exercise</h4>
         <select data-action="progress-ex" aria-label="Exercise">${trained.map(t => `<option value="${t.id}" ${t.id === ui.progressEx ? 'selected' : ''}>${esc(t.ex.name)} (${t.count})</option>`).join('')}</select>
@@ -908,6 +1057,10 @@
         } else if (id === 'vol') {
           const c = charts.vol; const i = Math.max(0, Math.min(c.cols.length - 1, Math.floor((px - c.m.l) / c.band)));
           const col = c.cols[i]; html = `<b>${kg(col.d.volume)} kg</b><br>w/c ${dShort(col.d.week)}, ${col.d.sessions} session${col.d.sessions === 1 ? '' : 's'}`; x = col.x; y = col.y;
+        } else if (id === 'hip') {
+          const c = charts.hip; if (!c || !c.pts.length) return;
+          const p = c.pts.reduce((a, b) => Math.abs(b.x - px) < Math.abs(a.x - px) ? b : a);
+          html = `<b>${p.r.score}</b> ${dShort(p.r.t)}<br>${p.r.trained === true ? 'Trained the day before' : p.r.trained === false ? 'Rest day before' : ''}`; x = p.x; y = p.y;
         } else if (id === 'heat') {
           const c = charts.heat; const p = c.cells.reduce((a, b) => (Math.hypot(b.x - px, b.y + c.cell / 2 - py) < Math.hypot(a.x - px, a.y + c.cell / 2 - py) ? b : a));
           html = `<b>${p.v} sets</b><br>${dShort(p.t)}`; x = p.x; y = p.y;
@@ -957,6 +1110,7 @@
         <div><p class="lbl">Plates available</p><div class="row wrap">${[25, 20, 15, 10, 5, 2.5, 1.25].map(p => `<button type="button" class="chip" data-action="toggle-plate" data-v="${p}" aria-pressed="${st.plates.includes(p)}">${f(p)} kg</button>`).join('')}</div></div>
         <label class="check"><input type="checkbox" data-setting="beep" ${st.beep ? 'checked' : ''}><span class="grow">Beep for rest and stretch timers</span></label>
         <label class="check"><input type="checkbox" data-setting="keepAwake" ${st.keepAwake ? 'checked' : ''}><span class="grow">Keep the screen on during a session</span></label>
+        <label class="check"><input type="checkbox" data-setting="hipCheck" ${st.hipCheck !== false ? 'checked' : ''}><span class="grow">Ask about hip and lower back stiffness each morning</span></label>
       </div>
 
       <h4>Your exercises</h4>
@@ -987,7 +1141,7 @@
           <button type="button" class="btn block danger" data-action="erase">Erase all data</button>
         </div>
       </div>
-      <p class="small" style="margin:18px 0">Rebuild 1.4. Session and stretch plans are general training guidance, not medical advice.</p>`;
+      <p class="small" style="margin:18px 0">Rebuild 1.5. Session and stretch plans are general training guidance, not medical advice.</p>`;
   }
 
   async function backup() {
@@ -1011,6 +1165,7 @@
   /* ------------------------------------------------------------ events */
   document.addEventListener('click', ev => {
     const tabBtn = ev.target.closest('[data-tab]');
+    if (tabBtn && document.body.classList.contains('reporting')) { document.body.classList.remove('reporting'); const rp = document.getElementById('report'); if (rp) rp.remove(); }
     if (tabBtn) { if (tabBtn.dataset.tab === 'train' && ui.tab === 'train') ui.dash = !state.active ? false : !ui.dash; if (tabBtn.dataset.tab === 'stretch' && ui.tab === 'stretch') ui.sSummary = null; ui.tab = tabBtn.dataset.tab; closeSheet(); save(); render(); window.scrollTo(0, 0); return; }
     const el = ev.target.closest('[data-action]');
     if (!el || el.tagName === 'SELECT' || el.tagName === 'INPUT') return;
@@ -1110,15 +1265,34 @@
         state.custom.push({ id: 'c_' + Date.now().toString(36), name, machine: $('#c-machine').value.trim(), primary: $('#c-muscle').value, secondary: [], slots: [slot], kind: $('#c-kind').value, load: $('#c-load').value, custom: true });
         save(true); renderSetup(); toast(`${name} added. The planner can now use it for ${SLOT_NAMES[slot].toLowerCase()}.`); break;
       }
+      case 'hip-rate': hipSheet(null, v === '1' ? true : v === '0' ? false : null); break;
+      case 'hip-skip': H.skipToday(state, Date.now()); save(true); render(); toast('No check today.'); break;
+      case 'hip-edit': hipSheet(el.dataset.id); break;
+      case 'hip-tr': {
+        el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el)));
+        const yes = v === '1', f2 = $('#hip-act-f'), rc = $('#hip-recent');
+        if (f2) f2.hidden = !yes; if (rc) rc.hidden = !yes;
+        break;
+      }
+      case 'hip-act': { const inp = $('#hip-act'); if (inp) inp.value = v; break; }
+      case 'hip-save': hipSaveFromSheet(el.dataset.id); break;
+      case 'hip-del': if (confirm('Delete this hip check?')) { H.remove(state, el.dataset.id, Date.now()); save(true); closeSheet(); render(); } break;
+      case 'hip-list': hipListSheet(); break;
+      case 'hip-days': ui.hipDays = v === 'all' ? 'all' : +v; renderProgress(); break;
+      case 'hip-csv': hipCSV(); break;
+      case 'hip-report': hipReport(); break;
+      case 'report-days': hipReport(v === 'all' ? 'all' : +v); break;
+      case 'report-print': window.print(); break;
+      case 'report-close': closeReport(); break;
       case 'backup': backup(); break;
-      case 'copy-claude': copyText(E.exportSummary(state, 14, Date.now()) + stretchSummaryText(14)); break;
+      case 'copy-claude': copyText(E.exportSummary(state, 14, Date.now()) + stretchSummaryText(14) + H.summaryText(state, 14, Date.now())); break;
       case 'erase': {
         const inCloud = Cloud && Cloud.signedIn();
         const msg = inCloud ? 'Erase every session, setting and exercise on this phone AND in your cloud copy? This cannot be undone.'
           : 'Erase every session, setting and exercise on this phone? This cannot be undone.' + (Cloud && Cloud.isConfigured() ? ' Your cloud copy is not affected while you are signed out.' : '');
         if (confirm(msg) && confirm('Are you sure? Consider backing up first.')) {
           const now = Date.now();
-          const gone = state.sessions.map(x => ({ id: x.id, t: now })).concat((state.mobility || []).map(x => ({ id: x.id, t: now }))).concat(state.deleted || []);
+          const gone = state.sessions.map(x => ({ id: x.id, t: now })).concat((state.mobility || []).map(x => ({ id: x.id, t: now }))).concat((state.hips || []).map(x => ({ id: x.id, t: now }))).concat(state.deleted || []);
           player = null; tickStretch();
           state = E.newState();
           if (inCloud) { state.deleted = gone; state.profileUpdatedAt = now; state.activeUpdatedAt = now; }
