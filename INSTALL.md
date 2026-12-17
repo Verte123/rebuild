@@ -6,7 +6,7 @@ Rebuild is a small web app that builds a gym session to fit the time you have, p
 
 **What is in the folder**
 
-`index.html`, `app.js`, `engine.js`, `guides.js`, `stretch.js`, `hip.js` and `food.js` are the app itself. `cloud.js`, `firebase.js` and `cloud-config.js` handle cloud saving. `sw.js` and `manifest.webmanifest` let it install to the home screen and work without signal. The `icons` folder holds the app icon. (The `fonts` folder is no longer used: the app now uses the iPhone's own rounded font.) This file is only instructions and is not needed by the app.
+`index.html`, `app.js`, `engine.js`, `guides.js`, `stretch.js`, `hip.js`, `food.js` and `barcode.js` are the app itself. `cloud.js`, `firebase.js` and `cloud-config.js` handle cloud saving. `sw.js` and `manifest.webmanifest` let it install to the home screen and work without signal. The `icons` folder holds the app icon. (The `fonts` folder is no longer used: the app now uses the iPhone's own rounded font.) This file is only instructions and is not needed by the app.
 
 **Step 1: put it on GitHub Pages (about ten minutes, easiest on your PC)**
 
@@ -92,4 +92,8 @@ Each morning after a Rebuild gym session, Home asks how stiff your hip and lower
 **Food diary**
 
 The Food tab shows the day's calories, protein, carbs and fat as rings, with saturated fat, fibre and sugars, water, and alcohol units for the week against the UK guideline of 14. Use the arrows or tap the date to go back to an earlier day. Add food to each meal from your saved foods (favourites, recent and most used first), as a new food from its label (per 100 g or per serving; leave unknown values blank), as a quick add when you only know the numbers, or as a drink using NHS units and calories. Each meal can be repeated from the previous day, saved as a meal to log in one tap, or copied to today. Targets are in Setup, with a calculator (Mifflin-St Jeor or Katch-McArdle) that only changes them when you say so. Food is saved with cloud saving, one record per day, and included in "Copy the last 14 days for Claude". The diary can be exported as a CSV file from the bottom of the Food tab.
+
+**Barcodes and Open Food Facts**
+
+In Add food, Scan opens the camera: hold the barcode level with the line in the box and it is read on the phone itself (EAN-13, UPC-A and EAN-8, the codes on UK food). If the camera can't be used, type the numbers or read a photo. A food you have already saved is found straight away; otherwise the barcode is looked up on Open Food Facts (openfoodfacts.org), a free database of food labels. Typing a name and pressing Search (or the button under your own foods) searches Open Food Facts for UK products, with an option to include other countries. Only the barcode or the search words are sent. Products you have looked up are kept on the phone, so they work again without signal. Values come from volunteers, so the app flags products whose calories don't match their protein, carbs and fat. A barcode that isn't found opens New food with the number filled in, so it is recognised next time. Salt is now tracked too, against the NHS adult maximum of 6 g a day.
 

@@ -71,6 +71,7 @@
     pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>',
     skip: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5v13l9-6.5z"/><rect x="15.5" y="5.5" width="3" height="13" rx="1"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+    scan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 9v6M11 9v6M14 9v6M17 9v6"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>'
   };
@@ -405,8 +406,9 @@
     startRest(rs, allDone ? (next ? `Next: ${ex(next.exId).name}` : 'Last exercise done') : `Rest, then set ${k + 2}`);
   }
 
-  function openSheet(html) { $('#sheetbody').innerHTML = html; $('#sheet').classList.add('on'); $('#scrim').classList.add('on'); $('#sheet').scrollTop = 0; }
-  function closeSheet() { $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on'); }
+  let scan = null;   // the running barcode scanner, if any
+  function openSheet(html) { stopScan(); $('#sheetbody').innerHTML = html; $('#sheet').classList.add('on'); $('#scrim').classList.add('on'); $('#sheet').scrollTop = 0; }
+  function closeSheet() { stopScan(); $('#sheet').classList.remove('on'); $('#scrim').classList.remove('on'); }
   $('#scrim').addEventListener('click', closeSheet);
 
   function swapSheet(i, showAll) {
@@ -953,7 +955,7 @@
       <section class="panel frings">
         <div class="rings">${ring(t.n.kcal, tg.kcal, 'Calories', 'kcal', 'cap')}${ring(t.n.protein, tg.protein, 'Protein', 'g', 'min')}${ring(t.n.carbs, tg.carbs, 'Carbs', 'g', 'cap')}${ring(t.n.fat, tg.fat, 'Fat', 'g', 'cap')}</div>
         <p class="small fleft">${t.n.kcal <= tg.kcal ? `${kc(tg.kcal - t.n.kcal)} kcal left` : `${kc(t.n.kcal - tg.kcal)} kcal over`}${t.n.protein < tg.protein ? ` · ${gr(tg.protein - t.n.protein)} g protein to go` : ' · protein target met'}</p>
-        ${bar('Saturated fat', t.n.sat, tg.sat, 'cap', 'g')}${bar('Fibre', t.n.fibre, tg.fibre, 'min', 'g')}${bar('Sugars', t.n.sugars, tg.sugars, 'cap', 'g')}
+        ${bar('Saturated fat', t.n.sat, tg.sat, 'cap', 'g')}${bar('Fibre', t.n.fibre, tg.fibre, 'min', 'g')}${bar('Sugars', t.n.sugars, tg.sugars, 'cap', 'g')}${bar('Salt', t.n.salt, tg.salt, 'cap', 'g')}
         ${t.missing ? '<p class="small" style="margin:8px 0 0">Some entries are missing values, so these totals may be low.</p>' : ''}
       </section>
       <section class="panel fwater">
@@ -982,7 +984,7 @@
     const row = (lab, v, t2, unit, kind) => `<tr><td>${lab}</td><td class="n"><b>${unit === 'kcal' ? kc(v) : gr(v)}</b></td><td class="n small">${kind === 'cap' ? '≤ ' : kind === 'min' ? '≥ ' : ''}${kc(t2)}${unit === 'kcal' ? '' : ' ' + unit}</td></tr>`;
     return `<h4>Last 14 days</h4><section class="panel">${svg}<p class="small" style="margin:6px 0 10px">Calories each day; the dashed line is your target.</p>
       ${a7 ? `<p class="lbl">Daily average over the last 7 days (${a7.days} day${a7.days === 1 ? '' : 's'} logged)</p><table class="data"><tr><th></th><th class="n">Average</th><th class="n">Target</th></tr>
-        ${row('Calories', a7.n.kcal, tg.kcal, 'kcal')}${row('Protein', a7.n.protein, tg.protein, 'g', 'min')}${row('Carbs', a7.n.carbs, tg.carbs, 'g')}${row('Fat', a7.n.fat, tg.fat, 'g')}${row('Saturated fat', a7.n.sat, tg.sat, 'g', 'cap')}${row('Fibre', a7.n.fibre, tg.fibre, 'g', 'min')}${row('Sugars', a7.n.sugars, tg.sugars, 'g', 'cap')}
+        ${row('Calories', a7.n.kcal, tg.kcal, 'kcal')}${row('Protein', a7.n.protein, tg.protein, 'g', 'min')}${row('Carbs', a7.n.carbs, tg.carbs, 'g')}${row('Fat', a7.n.fat, tg.fat, 'g')}${row('Saturated fat', a7.n.sat, tg.sat, 'g', 'cap')}${row('Fibre', a7.n.fibre, tg.fibre, 'g', 'min')}${row('Sugars', a7.n.sugars, tg.sugars, 'g', 'cap')}${row('Salt', a7.n.salt, tg.salt, 'g', 'cap')}
         <tr><td>Water</td><td class="n"><b>${F.fmtNum(a7.water / 1000)}</b></td><td class="n small">${F.fmtNum(tg.waterMl / 1000)} L</td></tr></table>` : ''}
       <div class="row" style="margin-top:10px"><button type="button" class="btn sm grow" data-action="f-csv">Food diary as CSV</button></div></section>`;
   }
@@ -1000,7 +1002,8 @@
     if (q.trim()) {
       const hits = F.search(state, q, 40), meals = state.food.meals.filter(m => F.norm(m.name).includes(F.norm(q)));
       el.innerHTML = (meals.length ? `<p class="lbl">Saved meals</p>${meals.map(mealRow).join('')}` : '') +
-        (hits.length ? `<p class="lbl">Your foods</p>${hits.map(foodRow).join('')}` : `<p class="sub" style="margin:12px 0">No saved food matches “${esc(q)}”. Tap New food to add it.</p>`);
+        (hits.length ? `<p class="lbl">Your foods</p>${hits.map(foodRow).join('')}` : `<p class="sub" style="margin:12px 0 4px">None of your foods match “${esc(q)}”.</p>`) +
+        `<button type="button" class="btn block" data-action="f-offsearch" style="margin-top:10px">Search Open Food Facts for “${esc(q.trim())}”</button>`;
       return;
     }
     const favs = state.food.foods.filter(fd => fd.fav && !fd.hidden).sort((a, b) => F.norm(a.name) < F.norm(b.name) ? -1 : 1);
@@ -1010,7 +1013,7 @@
       (favs.length ? `<p class="lbl">Favourites</p>${favs.map(foodRow).join('')}` : '') +
       (recent.length ? `<p class="lbl">Recent</p>${recent.map(foodRow).join('')}` : '') +
       (often.length ? `<p class="lbl">Your other foods</p>${often.map(foodRow).join('')}` : '') +
-      (!state.food.foods.length ? '<p class="sub" style="margin:12px 0">Foods you add are saved here, so next time it is one tap. Start with New food, or Quick add if you only know the calories.</p>' : '');
+      (!state.food.foods.length ? '<p class="sub" style="margin:12px 0">Foods you add are saved here, so next time it is one tap. Scan a barcode, search by name above (then Open Food Facts), add a New food from the label, or Quick add if you only know the calories.</p>' : '');
   }
   function mealRow(m) {
     const n = F.mealNutrients(state, m);
@@ -1024,12 +1027,14 @@
   function addSheet(meal) {
     ui.fmeal = meal || F.guessMeal(Date.now());
     openSheet(`<h3>Add food</h3>${mealChips(ui.fmeal)}
-      <input type="search" id="f-q" placeholder="Search your foods" autocomplete="off" enterkeyhint="search" style="margin-top:6px">
+      <div class="fsearch"><input type="search" id="f-q" placeholder="Search foods" autocomplete="off" enterkeyhint="search"><button type="button" class="btn primary" data-action="f-scan">${ICON.scan}Scan</button></div>
       <div class="fquick"><button type="button" class="pill" data-action="f-new">${ICON.plus}New food</button><button type="button" class="pill" data-action="f-quick">Quick add</button><button type="button" class="pill" data-action="f-drink">Alcohol</button></div>
-      <div id="f-results"></div>
+      <div id="f-results"></div><div id="f-off"></div>
       <div style="height:10px"></div><button type="button" class="btn block" data-action="close-sheet">Done</button>`);
     addSheetResults('');
-    const q = $('#f-q'); q.addEventListener('input', () => addSheetResults(q.value));
+    const q = $('#f-q');
+    q.addEventListener('input', () => { addSheetResults(q.value); $('#f-off').innerHTML = ''; ui.offTok = (ui.offTok || 0) + 1; });
+    q.addEventListener('keydown', e => { if (e.key === 'Enter' && q.value.trim()) { e.preventDefault(); q.blur(); offSearch(q.value.trim(), false); } });
   }
   function amountSheet(id, entryId) {
     const fd = state.food.foods.find(x => x.id === id); if (!fd) return;
@@ -1042,6 +1047,8 @@
       ${sv ? `<div class="chips" style="margin-top:8px">${[0.5, 1, 1.5, 2, 3].map(c => `<button type="button" class="chip" data-action="f-serv" data-v="${c * sv.size}">${c === 0.5 ? '½' : c === 1.5 ? '1½' : c} × ${esc(sv.label || 'serving')}</button>`).join('')}</div>`
         : `<div class="chips" style="margin-top:8px">${[50, 100, 150, 200, 250].map(v => `<button type="button" class="chip" data-action="f-serv" data-v="${v}">${v} ${unit}</button>`).join('')}</div>`}
       <div id="f-prev" class="fprev"></div>
+      ${F.oddCalories(fd.per100) != null ? `<p class="banner warn">The calories don't match the protein, carbs and fat, which add up to about ${kc(F.oddCalories(fd.per100))} kcal per 100 ${unit}. Check the pack and use Edit food to fix it.</p>` : ''}
+      ${fd.source === 'off' ? `<p class="small" style="margin-top:8px">Values from Open Food Facts, which volunteers enter. Worth a glance against the pack; Edit food to correct them.</p>` : ''}
       ${!F.complete(fd.per100) ? `<p class="banner warn">This food is missing some values, so they count as zero. <button type="button" class="linkish" data-action="f-editfood" data-id="${fd.id}" style="padding:0">Fill them in</button></p>` : ''}
       <button type="button" class="btn primary block" data-action="${editing ? 'f-saveentry' : 'f-log'}" data-id="${editing ? entryId : fd.id}">${editing ? 'Save' : 'Add to diary'}</button>
       <div class="row" style="margin-top:8px"><button type="button" class="btn grow" data-action="f-fav" data-id="${fd.id}">${fd.fav ? '★ Favourite' : '☆ Favourite'}</button><button type="button" class="btn grow" data-action="f-editfood" data-id="${fd.id}">Edit food</button></div>
@@ -1050,7 +1057,7 @@
     const a = $('#f-amt'), upd = () => {
       const amt = +String(a.value).replace(',', '.') || 0, n = F.forAmount(fd, amt);
       $('#f-prev').innerHTML = `<div><b class="num">${kc(n.kcal)}</b><span>kcal</span></div><div><b class="num">${gr(n.protein)}</b><span>protein</span></div><div><b class="num">${gr(n.carbs)}</b><span>carbs</span></div><div><b class="num">${gr(n.fat)}</b><span>fat</span></div>
-        <p class="small" style="grid-column:1/-1;margin:6px 0 0">Saturated fat ${known('sat') ? gr(n.sat) + ' g' : 'not known'} · fibre ${known('fibre') ? gr(n.fibre) + ' g' : 'not known'} · sugars ${known('sugars') ? gr(n.sugars) + ' g' : 'not known'}${sv ? ` · ${F.fmtNum(amt / sv.size)} × ${esc(sv.label || 'serving')}` : ''}</p>`;
+        <p class="small" style="grid-column:1/-1;margin:6px 0 0">Saturated fat ${known('sat') ? gr(n.sat) + ' g' : 'not known'} · fibre ${known('fibre') ? gr(n.fibre) + ' g' : 'not known'} · sugars ${known('sugars') ? gr(n.sugars) + ' g' : 'not known'} · salt ${known('salt') ? F.fmtNum(Math.round(n.salt * 100) / 100) + ' g' : 'not known'}${sv ? ` · ${F.fmtNum(amt / sv.size)} × ${esc(sv.label || 'serving')}` : ''}</p>`;
     };
     a.addEventListener('input', upd); upd();
   }
@@ -1075,16 +1082,17 @@
       <p class="small">${basisLabel}. Leave a box blank if the label doesn't give it.</p>`;
   }
   const readNutrients = () => { const o = {}; F.KEYS.forEach(k => { o[k] = ($('#fn-' + k) || {}).value; }); return o; };
-  function foodForm(id, prefill) {
+  function foodForm(id, prefill, note) {
     const fd = id ? state.food.foods.find(x => x.id === id) : null, p = prefill || {};
     const src = fd || p;
     const basis = ui.fbasis = src.serving && !fd ? 'serving' : 'per100';
-    openSheet(`<h3>${fd ? 'Edit food' : 'New food'}</h3>
+    openSheet(`<h3>${fd ? 'Edit food' : 'New food'}</h3>${note ? `<p class="banner">${esc(note)}</p>` : ''}
       <label class="field"><span>Name</span><input type="text" id="ff-name" value="${esc(src.name || '')}" placeholder="e.g. 0% Greek yogurt"></label>
       <label class="field"><span>Brand (optional)</span><input type="text" id="ff-brand" value="${esc(src.brand || '')}" placeholder="e.g. Fage"></label>
       <label class="check"><input type="checkbox" id="ff-liquid" ${src.liquid ? 'checked' : ''}><span class="grow">It's a drink (measured in ml)</span></label>
       <div class="duo2"><label class="field"><span>Serving size (optional)</span><input type="text" inputmode="decimal" id="ff-ssize" value="${src.serving ? F.fmtNum(src.serving.size) : ''}" placeholder="g or ml"></label>
         <label class="field"><span>Serving name</span><input type="text" id="ff-slabel" value="${esc(src.serving ? src.serving.label : '')}" placeholder="e.g. pot, slice"></label></div>
+      <label class="field"><span>Barcode (optional, so scanning finds it)</span><input type="text" inputmode="numeric" id="ff-code" value="${esc(src.barcode || '')}" placeholder="the numbers under the bars"></label>
       <p class="lbl" style="margin-top:8px">Values on the label are</p>
       <div class="seg" role="group"><button type="button" data-action="ff-basis" data-v="per100" aria-pressed="${basis === 'per100'}">Per 100 g or ml</button><button type="button" data-action="ff-basis" data-v="serving" aria-pressed="${basis === 'serving'}">Per serving</button></div>
       ${nutrientFields(fd ? fd.per100 : p.per100, 'Calories in kcal, the rest in grams')}
@@ -1102,8 +1110,11 @@
       n = F.scale(n, 100 / size);
     }
     if (n.kcal == null) { toast('Enter the calories, at least.'); $('#fn-kcal').focus(); return; }
+    const codeIn = $('#ff-code').value.trim(), code = codeIn ? F.checkBarcode(codeIn) : '';
+    if (code === null) { toast('That barcode doesn\'t add up. Check the numbers, or leave it blank.'); $('#ff-code').focus(); return; }
     const now = Date.now();
-    const fd = F.upsertFood(state, { id: id || null, name, brand: $('#ff-brand').value, liquid: $('#ff-liquid').checked, per100: n, serving: size ? { size, label: $('#ff-slabel').value || 'serving' } : null, source: 'manual' }, now);
+    const fd = F.upsertFood(state, { id: id || null, name, brand: $('#ff-brand').value, liquid: $('#ff-liquid').checked, per100: n, serving: size ? { size, label: $('#ff-slabel').value || 'serving' } : null, barcode: code, source: 'manual' }, now);
+    delete fd.hidden;
     if (id) {
       // Entries logged today from this food pick up corrected values.
       F.entriesOn(state, F.dayKey(now)).filter(e => e.foodId === id).forEach(e => F.updateEntry(state, e.id, { amount: e.amount }, now));
@@ -1151,11 +1162,178 @@
       <div style="height:10px"></div><button type="button" class="btn block" data-action="close-sheet">Close</button>`);
   }
 
+  /* food: Open Food Facts and the barcode scanner */
+  // Products come from Open Food Facts (openfoodfacts.org), a free database of food labels. Only the barcode or
+  // search words are sent. Products already looked up are kept on this device so they work offline.
+  const OFF_KEY = 'rebuild.off';
+  const offCache = {
+    all() { try { return JSON.parse(localStorage.getItem(OFF_KEY)) || {}; } catch (e) { return {}; } },
+    get(code) { const a = this.all(), k = Object.keys(a).find(c => F.sameBarcode(c, code)); return k ? a[k].f : null; },
+    put(fd) {
+      if (!fd || !fd.barcode) return;
+      const a = this.all(); a[fd.barcode] = { f: fd, t: Date.now() };
+      const keys = Object.keys(a).sort((x, y) => a[y].t - a[x].t);
+      keys.slice(300).forEach(k => delete a[k]);
+      try { localStorage.setItem(OFF_KEY, JSON.stringify(a)); } catch (e) { /* full: skip the cache */ }
+    }
+  };
+  async function offFetch(url) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch(url, { signal: ctl.signal, headers: { Accept: 'application/json' } });
+      if (r.status === 404) return { notFound: true };
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } finally { clearTimeout(timer); }
+  }
+  async function offProduct(code) {
+    const j = await offFetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${F.OFF_FIELDS}`);
+    return { food: j && j.status === 1 && j.product ? F.fromOFF(Object.assign({ code }, j.product, { code: j.product.code || code })) : null };
+  }
+  // Puts a product in the library (hidden until first logged) and asks how much.
+  function adoptOFF(off) {
+    offCache.put(off);
+    let fd = state.food.foods.find(x => x.barcode && F.sameBarcode(x.barcode, off.barcode));
+    if (!fd) { fd = F.upsertFood(state, Object.assign({ hidden: true }, off), Date.now()); save(); }
+    amountSheet(fd.id);
+  }
+  function offRow(fd, i) {
+    const p = fd.per100, u = fd.liquid ? 'ml' : 'g';
+    const odd = F.oddCalories(p) != null;
+    return `<button type="button" class="opt" data-action="f-offpick" data-v="${i}"><b>${esc(fd.name)}</b><span>${[fd.brand, fd.quantity].filter(Boolean).map(esc).join(' · ')}${fd.brand || fd.quantity ? '<br>' : ''}${odd ? '<em class="oddv">Values look wrong</em> · ' : ''}${kc(p.kcal)} kcal per 100 ${u}${p.protein != null ? ` · P ${gr(p.protein)} g` : ''}${p.carbs != null ? ` · C ${gr(p.carbs)} g` : ''}${p.fat != null ? ` · F ${gr(p.fat)} g` : ''}</span></button>`;
+  }
+  async function offSearch(q, all, fellBack) {
+    const box = $('#f-off'); if (!box || !q) return;
+    if (navigator.onLine === false) { box.innerHTML = '<p class="banner warn">You\'re offline, so Open Food Facts can\'t be searched. Scan or add a New food instead; it will be saved for next time.</p>'; return; }
+    const tok = ui.offTok = (ui.offTok || 0) + 1;
+    box.innerHTML = `<p class="sub" style="margin:12px 0">Searching Open Food Facts${all ? '' : ' for UK products'}…</p>`;
+    const r = $('#f-results'); if (r) { const b = r.querySelector('[data-action="f-offsearch"]'); if (b) b.remove(); }
+    try {
+      const url = 'https://search.openfoodfacts.org/search?' + new URLSearchParams({ q: all ? q : `${q} countries:"en:united-kingdom"`, page_size: '30', fields: F.OFF_FIELDS, langs: 'en' });
+      const j = await offFetch(url);
+      if (tok !== ui.offTok || !$('#f-off')) return;
+      // Products whose calories don't add up go to the end.
+      const foods = ((j && j.hits) || []).map(F.fromOFF).filter(x => x && x.hasNutrition)
+        .map((x, i) => ({ x, k: i + (F.oddCalories(x.per100) != null ? 1000 : 0) })).sort((a, b) => a.k - b.k).map(o => o.x);
+      if (!foods.length && !all) return offSearch(q, true, true);
+      ui.offResults = foods; ui.offQ = q;
+      box.innerHTML = `<p class="lbl">Open Food Facts${all ? (fellBack ? ', all countries (none found in the UK)' : ', all countries') : ', UK'}</p>` +
+        (foods.length ? foods.map(offRow).join('') : `<p class="sub" style="margin:8px 0">Nothing found for “${esc(q)}”. Try fewer or different words, scan the barcode, or add a New food from the label.</p>`) +
+        (!all && foods.length ? `<button type="button" class="btn ghost block" data-action="f-offall">Include other countries</button>` : '') +
+        `<p class="small" style="margin-top:8px">Search results come from Open Food Facts. Values are entered by volunteers, so check them against the pack.</p>`;
+    } catch (e) {
+      if (tok !== ui.offTok || !$('#f-off')) return;
+      box.innerHTML = `<p class="banner warn">Open Food Facts didn't answer${e.name === 'AbortError' ? ' in time' : ''}. Try again in a moment.</p>`;
+    }
+  }
+  async function lookupBarcode(code) {
+    const mine = state.food.foods.find(x => x.barcode && F.sameBarcode(x.barcode, code));
+    if (mine) { amountSheet(mine.id); if (!mine.hidden) toast('Found in your foods.'); return; }
+    const cached = offCache.get(code);
+    if (cached) { adoptOFF(cached); return; }
+    openSheet(`<h3>Barcode ${esc(code)}</h3><p class="sub" id="lk-${code}">Looking it up on Open Food Facts…</p>
+      <div style="height:10px"></div><button type="button" class="btn ghost block" data-action="f-add" data-v="${ui.fmeal}">Cancel</button>`);
+    let res;
+    try { res = await offProduct(code); } catch (e) { res = { error: e }; }
+    if (!document.getElementById('lk-' + code)) return;   // cancelled meanwhile
+    const off = res.food;
+    if (off && off.hasNutrition) { adoptOFF(off); return; }
+    const why = res.error ? (navigator.onLine === false ? 'You\'re offline, so this barcode can\'t be looked up.' : 'Open Food Facts didn\'t answer.')
+      : off ? `Open Food Facts knows this product${off.name !== 'Unnamed product' ? ` (${off.name})` : ''} but not its nutrition.` : 'This barcode isn\'t on Open Food Facts yet.';
+    foodForm(null, { name: off && off.name !== 'Unnamed product' ? off.name : '', brand: off ? off.brand : '', liquid: off ? off.liquid : false, serving: off ? off.serving : null, barcode: code },
+      why + ' Add it from the label and scanning will find it next time.');
+  }
+
+  function scanSheet() {
+    openSheet(`<h3>Scan a barcode</h3>
+      <div class="scanbox"><video id="sc-v" playsinline muted autoplay></video><div class="scanframe"></div><p id="sc-msg">Starting the camera…</p></div>
+      <p class="small">Hold the barcode flat, level with the line and filling most of the box. Good light helps.</p>
+      <div class="row" style="margin-top:10px"><input type="text" inputmode="numeric" id="sc-code" placeholder="Or type the numbers" autocomplete="off" class="grow"><button type="button" class="btn" data-action="sc-type">Look up</button></div>
+      <label class="btn block" style="margin-top:8px">Read a photo instead<input type="file" accept="image/*" id="sc-file" hidden></label>
+      <button type="button" class="btn ghost block" data-action="f-add" data-v="${ui.fmeal}">Back</button>`);
+    $('#sc-file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) readPhoto(f); });
+    $('#sc-code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-action="sc-type"]').click(); } });
+    startScan();
+  }
+  function scanMsg(t, warn) { const m = $('#sc-msg'); if (m) { m.textContent = t; m.classList.toggle('warn', !!warn); } }
+  function stopScan() {
+    if (!scan) return;
+    scan.stopped = true; clearTimeout(scan.timer);
+    if (scan.stream) scan.stream.getTracks().forEach(t => t.stop());
+    const v = $('#sc-v'); if (v) v.srcObject = null;
+    scan = null;
+  }
+  async function startScan() {
+    const v = $('#sc-v'); if (!v) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { scanMsg('The camera isn\'t available here. Type the numbers or read a photo.', true); return; }
+    const my = scan = { stream: null, timer: 0, last: null, stopped: false };
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      if (my.stopped) { stream.getTracks().forEach(t => t.stop()); return; }
+      my.stream = stream; v.srcObject = stream; await v.play();
+    } catch (e) {
+      if (my.stopped) return;
+      scan = null;
+      scanMsg(e && e.name === 'NotAllowedError' ? 'Camera access is off for Rebuild. Allow it in Settings › Safari › Camera (or when asked), or type the numbers.' : 'Couldn\'t start the camera. Type the numbers or read a photo.', true);
+      return;
+    }
+    scanMsg('Looking for a barcode…');
+    let det = null;
+    try { if ('BarcodeDetector' in window) det = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }); } catch (e) { det = null; }
+    const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+    const tick = async () => {
+      if (my.stopped) return;
+      let code = null;
+      try { if (v.readyState >= 2 && v.videoWidth) code = await readFrame(v, cv, cx, det, my); } catch (e) { code = null; }
+      if (my.stopped) return;
+      if (code) { stopScan(); if (navigator.vibrate) navigator.vibrate(60); lookupBarcode(code); return; }
+      my.timer = setTimeout(tick, 90);
+    };
+    tick();
+  }
+  // Reads the part of the video inside the box (with some margin), scaled to at most 1,000 pixels wide.
+  async function readFrame(v, cv, cx, det, my) {
+    const vw = v.videoWidth, vh = v.videoHeight, bw = v.clientWidth || vw, bh = v.clientHeight || vh;
+    const k = Math.max(bw / vw, bh / vh), seenW = bw / k, seenH = bh / k;   // object-fit: cover
+    const sw = seenW * 0.96, sh = seenH * 0.6, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
+    const f = Math.min(1, 1000 / sw), w = Math.round(sw * f), h = Math.round(sh * f);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    cx.drawImage(v, sx, sy, sw, sh, 0, 0, w, h);
+    if (det) {
+      const found = await det.detect(cv);
+      const hit = found.find(b => /^\d{8,14}$/.test(b.rawValue));
+      if (hit) return hit.rawValue;
+    }
+    const r = window.Barcode.decodeImage(cx.getImageData(0, 0, w, h).data, w, h, { lines: 13 });
+    if (!r) { my.last = null; return null; }
+    // One line on its own could be a fluke: take it when two lines agree, or the last frame saw it too.
+    if (r.votes >= 2 || my.last === r.code) return r.code;
+    my.last = r.code; return null;
+  }
+  async function readPhoto(file) {
+    scanMsg('Reading the photo…');
+    try {
+      const url = URL.createObjectURL(file), img = new Image();
+      await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
+      const f = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * f), h = Math.round(img.naturalHeight * f);
+      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+      const cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0, w, h); URL.revokeObjectURL(url);
+      const r = window.Barcode.decodeImage(cx.getImageData(0, 0, w, h).data, w, h, { lines: 31, columns: true });
+      if (r) { stopScan(); lookupBarcode(r.code); return; }
+      scanMsg('No barcode found in that photo. Try closer, flat on, in good light, or type the numbers.', true);
+    } catch (e) { scanMsg('Couldn\'t open that photo. Type the numbers instead.', true); }
+  }
+  // iPhone turns the camera off when Rebuild goes to the background; start again on return.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopScan();
+    else if ($('#sc-v') && !scan && $('#sheet').classList.contains('on')) startScan();
+  });
+
   /* food: targets and calculator (Setup) */
   function targetsPanel() {
     const tg = F.targets(state);
     const f2 = (k, label, unit) => `<label class="field tgt"><span>${label}</span><span class="row"><input type="text" inputmode="decimal" data-target="${k}" value="${k === 'waterMl' ? F.fmtNum(tg[k] / 1000) : F.fmtNum(tg[k])}"><span class="small" style="width:44px">${unit}</span></span></label>`;
-    return `<div class="panel"><div class="tgtgrid">${f2('kcal', 'Calories', 'kcal')}${f2('protein', 'Protein (at least)', 'g')}${f2('carbs', 'Carbs', 'g')}${f2('fat', 'Fat', 'g')}${f2('sat', 'Saturated fat (at most)', 'g')}${f2('fibre', 'Fibre (at least)', 'g')}${f2('sugars', 'Sugars (at most)', 'g')}${f2('waterMl', 'Water', 'L')}${f2('unitsWeek', 'Alcohol a week (at most)', 'units')}</div>
+    return `<div class="panel"><div class="tgtgrid">${f2('kcal', 'Calories', 'kcal')}${f2('protein', 'Protein (at least)', 'g')}${f2('carbs', 'Carbs', 'g')}${f2('fat', 'Fat', 'g')}${f2('sat', 'Saturated fat (at most)', 'g')}${f2('fibre', 'Fibre (at least)', 'g')}${f2('sugars', 'Sugars (at most)', 'g')}${f2('salt', 'Salt (at most)', 'g')}${f2('waterMl', 'Water', 'L')}${f2('unitsWeek', 'Alcohol a week (at most)', 'units')}</div>
       <button type="button" class="btn block" data-action="calc-open" style="margin-top:8px">Work out my targets</button>
       <p class="small" style="margin-top:8px">Started from your glucose-aware split: ${F.DEFAULT_TARGETS.kcal.toLocaleString('en-GB')} kcal, ${F.DEFAULT_TARGETS.protein} g protein, ${F.DEFAULT_TARGETS.carbs} g carbs, ${F.DEFAULT_TARGETS.fat} g fat. Estimates, not medical advice.</p></div>`;
   }
@@ -1178,7 +1356,7 @@
         <p class="small">Resting ${kc(r.resting)} kcal (${r.method === 'msj' ? 'Mifflin-St Jeor' : r.method === 'katch' ? 'Katch-McArdle' : 'average of both'}${r.katch != null && r.method === 'msj' ? `; Katch-McArdle gives ${kc(r.katch)}` : ''}) × ${r.factor} activity = ${kc(r.maintenance)} to maintain, ${r.adj >= 0 ? '+' : '−'}${kc(Math.abs(r.adj))} for your goal.</p>
         ${r.warnings.map(w => `<p class="banner warn">${esc(w)}</p>`).join('')}
         <button type="button" class="btn primary block" data-action="calc-apply">Use these targets</button>
-        <p class="small" style="margin-top:6px">Replaces calories, protein, carbs and fat. Saturated fat, fibre, sugars, water and alcohol stay as they are.</p></div>` : ''}
+        <p class="small" style="margin-top:6px">Replaces calories, protein, carbs and fat. Saturated fat, fibre, sugars, salt, water and alcohol stay as they are.</p></div>` : ''}
       <button type="button" class="btn ghost block" data-action="close-sheet">Close</button>`);
     ui.calcResult = r || null;
   }
@@ -1448,7 +1626,7 @@
           <button type="button" class="btn block danger" data-action="erase">Erase all data</button>
         </div>
       </div>
-      <p class="small" style="margin:18px 0">Rebuild 1.6. Session and stretch plans are general training guidance, not medical advice.</p>`;
+      <p class="small" style="margin:18px 0">Rebuild 1.7. Session and stretch plans are general training guidance, not medical advice.</p>`;
   }
 
   async function backup() {
@@ -1621,6 +1799,16 @@
       case 'f-delentry': F.removeEntry(state, el.dataset.id, Date.now()); save(true); closeSheet(); render(); toast('Entry deleted.'); break;
       case 'f-again': { const hit = F.findEntry(state, el.dataset.id); if (hit) { const now = Date.now(); F.copyEntries(state, [hit.e], F.dayKey(now), hit.e.meal, now); save(true); closeSheet(); render(); toast('Added to today.'); } break; }
       case 'f-new': foodForm(null); break;
+      case 'f-scan': scanSheet(); break;
+      case 'sc-type': {
+        const c = F.checkBarcode($('#sc-code').value);
+        if (!c) { toast('Type all the numbers under the bars (8, 12 or 13 digits).'); $('#sc-code').focus(); break; }
+        lookupBarcode(c); break;
+      }
+      case 'sc-retry': scanSheet(); break;
+      case 'f-offsearch': { const q = ($('#f-q') || {}).value || ''; if (q.trim()) offSearch(q.trim(), false); break; }
+      case 'f-offall': offSearch(ui.offQ, true); break;
+      case 'f-offpick': { const fd = (ui.offResults || [])[+v]; if (fd) adoptOFF(fd); break; }
       case 'f-editfood': foodForm(el.dataset.id); break;
       case 'ff-basis': el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el))); ui.fbasis = v; break;
       case 'ff-save': foodFormSave(el.dataset.id || null); break;

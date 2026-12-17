@@ -11,7 +11,8 @@
  * Food:  { id, name, brand, liquid, per100: Nutrients with nulls for unknown, serving: { size, label } | null,
  *          barcode, fav, uses, lastUsed, updatedAt }
  * Meal:  { id, name, items: [{ foodId, amount }], updatedAt }
- * Nutrients: { kcal, protein, carbs, fat, sat, fibre, sugars }
+ * Nutrients: { kcal, protein, carbs, fat, sat, fibre, sugars, salt }
+ * Foods found on Open Food Facts carry source: 'off' and their barcode.
  * Targets live in state.settings.targets.
  */
 (function (root, factory) {
@@ -20,12 +21,13 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const KEYS = ['kcal', 'protein', 'carbs', 'fat', 'sat', 'fibre', 'sugars'];
-  const LABEL = { kcal: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', sat: 'Saturated fat', fibre: 'Fibre', sugars: 'Sugars' };
+  const KEYS = ['kcal', 'protein', 'carbs', 'fat', 'sat', 'fibre', 'sugars', 'salt'];
+  const LABEL = { kcal: 'Calories', protein: 'Protein', carbs: 'Carbs', fat: 'Fat', sat: 'Saturated fat', fibre: 'Fibre', sugars: 'Sugars', salt: 'Salt' };
   const MEALS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner'], ['snacks', 'Snacks']];
   const MEAL_NAME = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snacks: 'Snacks' };
   // The user's chosen "glucose-aware" starting targets (spec section 5).
-  const DEFAULT_TARGETS = { kcal: 2870, protein: 180, carbs: 300, fat: 105, sat: 30, fibre: 30, sugars: 30, waterMl: 2500, unitsWeek: 14 };
+  const DEFAULT_TARGETS = { kcal: 2870, protein: 180, carbs: 300, fat: 105, sat: 30, fibre: 30, sugars: 30, salt: 6, waterMl: 2500, unitsWeek: 14 };
+  // Salt: the NHS adult maximum of 6 g a day.
 
   /* ------------------------------------------------------------ days */
   const pad = n => String(n).padStart(2, '0');
@@ -68,7 +70,7 @@
   function dayOf(state, k) { const f = ensure(state); return f.days[k] || (f.days[k] = { entries: [] }); }
 
   /* ------------------------------------------------------------ nutrients */
-  const zero = () => ({ kcal: 0, protein: 0, carbs: 0, fat: 0, sat: 0, fibre: 0, sugars: 0 });
+  const zero = () => ({ kcal: 0, protein: 0, carbs: 0, fat: 0, sat: 0, fibre: 0, sugars: 0, salt: 0 });
   function add(a, b) { const o = zero(); KEYS.forEach(k => { o[k] = (a[k] || 0) + (b[k] || 0); }); return o; }
   function scale(n, f) { const o = {}; KEYS.forEach(k => { o[k] = n[k] == null ? null : n[k] * f; }); return o; }
   function resolved(n) { const o = zero(); KEYS.forEach(k => { o[k] = (n && n[k]) || 0; }); return o; }
@@ -122,7 +124,7 @@
     const f = ensure(state);
     let food = input.id ? f.foods.find(x => x.id === input.id) : null;
     if (!food && input.barcode) food = f.foods.find(x => x.barcode && sameBarcode(x.barcode, input.barcode));
-    if (!food) { food = { id: newId('f', now), uses: 0, fav: false, lastUsed: 0 }; f.foods.push(food); }
+    if (!food) { food = { id: newId('f', now), uses: 0, fav: false, lastUsed: 0 }; if (input.hidden) food.hidden = true; f.foods.push(food); }
     ['name', 'brand', 'liquid', 'barcode', 'source'].forEach(k => { if (input[k] !== undefined) food[k] = input[k]; });
     if (input.per100) food.per100 = cleanNutrients(input.per100);
     if (input.serving !== undefined) food.serving = input.serving && +input.serving.size > 0 ? { size: +input.serving.size, label: String(input.serving.label || '').trim() } : null;
@@ -142,7 +144,7 @@
       foodId: food.id, n: forAmount(food, amount), missing: !complete(food.per100), updatedAt: now
     };
     addEntry(state, k, e); touch(state, k, now);
-    food.uses = (food.uses || 0) + 1; food.lastUsed = now; food.updatedAt = now;
+    food.uses = (food.uses || 0) + 1; food.lastUsed = now; food.updatedAt = now; delete food.hidden;
     return e;
   }
   function logQuick(state, input, meal, t, now) {
@@ -317,6 +319,56 @@
     return { msj, katch, method, resting, factor: act.f, maintenance, adj, kcal, protein, fat, carbs, warnings };
   }
 
+  /* ------------------------------------------------------------ Open Food Facts */
+  const OFF_FIELDS = 'code,product_name,product_name_en,generic_name,brands,quantity,serving_size,serving_quantity,nutriments,nutrition_data_per,product_quantity_unit';
+  const num = v => (v === '' || v == null || isNaN(+v)) ? null : +v;
+  const r1 = v => v == null ? null : Math.round(v * 10) / 10;
+  function cleanBrand(b) {
+    const first = (Array.isArray(b) ? b[0] : String(b || '').split(',')[0]) || '';
+    const t = String(first).replace(/^[a-z]{2}:/, '').replace(/-/g, ' ').trim();
+    return t && t === t.toLowerCase() ? t.replace(/\b\w/g, c => c.toUpperCase()) : t;
+  }
+  // "1 pot (150 g)" -> "pot"; "30 g" -> "serving".
+  function servingLabel(text) {
+    let t = String(text || '').replace(/\([^)]*\)/g, '').replace(/^\s*(1|one|a)\s+/i, '').trim();
+    if (!t || /^[\d.,\s]*(g|gr|grams?|ml|cl|l|oz)?$/i.test(t) || t.length > 20) return 'serving';
+    return t.toLowerCase();
+  }
+  // Turns an Open Food Facts product into a food for the library. Returns null without calories.
+  function fromOFF(p) {
+    if (!p) return null;
+    const n = p.nutriments || {};
+    let kcal = num(n['energy-kcal_100g']);
+    if (kcal == null && num(n['energy-kj_100g']) != null) kcal = n['energy-kj_100g'] / 4.184;
+    if (kcal == null && num(n.energy_100g) != null) kcal = n.energy_100g / 4.184;
+    const salt = num(n.salt_100g) != null ? +n.salt_100g : num(n.sodium_100g) != null ? n.sodium_100g * 2.5 : null;
+    const per100 = { kcal: kcal == null ? null : Math.round(kcal), protein: r1(num(n.proteins_100g)), carbs: r1(num(n.carbohydrates_100g)), fat: r1(num(n.fat_100g)),
+      sat: r1(num(n['saturated-fat_100g'])), fibre: r1(num(n.fiber_100g)), sugars: r1(num(n.sugars_100g)), salt: salt == null ? null : Math.round(salt * 100) / 100 };
+    const name = String(p.product_name_en || p.product_name || p.generic_name || '').trim();
+    const liquid = p.nutrition_data_per === '100ml' || /^(ml|cl|l)$/i.test(p.product_quantity_unit || '') || /\d\s*(ml|cl|l)\b/i.test(p.quantity || '');
+    const sq = num(p.serving_quantity);
+    return { name: name || 'Unnamed product', brand: cleanBrand(p.brands), liquid, per100, barcode: String(p.code || ''), source: 'off',
+      serving: sq && sq > 0 && sq < 5000 ? { size: Math.round(sq * 10) / 10, label: servingLabel(p.serving_size) } : null,
+      quantity: String(p.quantity || '').trim(), hasNutrition: kcal != null };
+  }
+  // Calories should roughly match 4 kcal per g of protein and carbs, 9 per g of fat (plus a little for fibre
+  // and alcohol). Returns the expected kcal when the label's figure is well off, else null.
+  function oddCalories(per100) {
+    const p = per100 || {};
+    if (p.kcal == null || p.protein == null || p.carbs == null || p.fat == null) return null;
+    const est = 4 * p.protein + 4 * p.carbs + 9 * p.fat + 2 * (p.fibre || 0);
+    if (p.kcal > 900) return Math.round(est);
+    return Math.abs(p.kcal - est) > Math.max(30, 0.3 * Math.max(p.kcal, est)) ? Math.round(est) : null;
+  }
+  // A barcode typed by hand: digits only, a valid EAN-8, UPC-A, EAN-13 or GTIN-14 check digit.
+  function checkBarcode(s) {
+    const d = String(s || '').replace(/\D/g, '');
+    if (![8, 12, 13, 14].includes(d.length)) return null;
+    let sum = 0;
+    for (let i = d.length - 2, w = 3; i >= 0; i--, w = 4 - w) sum += +d[i] * w;
+    return (10 - sum % 10) % 10 === +d[d.length - 1] ? d : null;
+  }
+
   /* ------------------------------------------------------------ text */
   function fmtNum(v) { return (Math.round(v * 10) / 10).toString(); }
   function g(v) { v = v || 0; return v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString(); }
@@ -324,18 +376,18 @@
     const k = dayKey(now), s = series(state, k, days).filter(d => d.logged || d.water);
     if (!s.length) return '';
     const tg = targets(state);
-    return `\n\nFood (last ${days} days; targets ${tg.kcal} kcal, protein ${tg.protein} g, carbs ${tg.carbs} g, fat ${tg.fat} g, saturated fat under ${tg.sat} g, fibre ${tg.fibre} g+, sugars under ${tg.sugars} g):\n` +
-      s.map(d => `${new Date(d.t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}: ${Math.round(d.n.kcal)} kcal, P ${g(d.n.protein)} g, C ${g(d.n.carbs)} g, F ${g(d.n.fat)} g, sat ${g(d.n.sat)} g, fibre ${g(d.n.fibre)} g, sugars ${g(d.n.sugars)} g, water ${fmtNum(d.water / 1000)} L${d.units ? ', alcohol ' + fmtNum(d.units) + ' units' : ''}`).join('\n');
+    return `\n\nFood (last ${days} days; targets ${tg.kcal} kcal, protein ${tg.protein} g, carbs ${tg.carbs} g, fat ${tg.fat} g, saturated fat under ${tg.sat} g, fibre ${tg.fibre} g+, sugars under ${tg.sugars} g, salt under ${tg.salt} g):\n` +
+      s.map(d => `${new Date(d.t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}: ${Math.round(d.n.kcal)} kcal, P ${g(d.n.protein)} g, C ${g(d.n.carbs)} g, F ${g(d.n.fat)} g, sat ${g(d.n.sat)} g, fibre ${g(d.n.fibre)} g, sugars ${g(d.n.sugars)} g, salt ${g(d.n.salt)} g, water ${fmtNum(d.water / 1000)} L${d.units ? ', alcohol ' + fmtNum(d.units) + ' units' : ''}`).join('\n');
   }
   function csv(state) {
-    const head = ['Date', 'Time', 'Meal', 'Food', 'Brand', 'Amount', 'Unit', 'kcal', 'Protein g', 'Carbs g', 'Fat g', 'Saturated fat g', 'Fibre g', 'Sugars g', 'Water ml', 'Alcohol units'];
+    const head = ['Date', 'Time', 'Meal', 'Food', 'Brand', 'Amount', 'Unit', 'kcal', 'Protein g', 'Carbs g', 'Fat g', 'Saturated fat g', 'Fibre g', 'Sugars g', 'Salt g', 'Water ml', 'Alcohol units'];
     const q = s => { s = String(s == null ? '' : s); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const r1 = v => v == null ? '' : Math.round(v * 10) / 10;
+    const r1 = v => v == null ? '' : Math.round(v * 100) / 100;
     const rows = [];
     Object.keys((state.food && state.food.days) || {}).sort().forEach(k => entriesOn(state, k).forEach(e => {
       const d = new Date(e.t);
       rows.push([d.toLocaleDateString('en-GB'), d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }), MEAL_NAME[e.meal] || '', e.name, e.brand || '',
-        e.kind === 'water' ? e.ml : r1(e.amount), e.kind === 'water' ? 'ml' : (e.unit || ''), r1(e.n.kcal), r1(e.n.protein), r1(e.n.carbs), r1(e.n.fat), r1(e.n.sat), r1(e.n.fibre), r1(e.n.sugars),
+        e.kind === 'water' ? e.ml : r1(e.amount), e.kind === 'water' ? 'ml' : (e.unit || ''), r1(e.n.kcal), r1(e.n.protein), r1(e.n.carbs), r1(e.n.fat), r1(e.n.sat), r1(e.n.fibre), r1(e.n.sugars), r1(e.n.salt),
         e.kind === 'water' ? e.ml : '', e.kind === 'alcohol' ? r1(e.units) : '']);
     }));
     return [head].concat(rows).map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
@@ -347,6 +399,7 @@
     ensure, targets, entriesOn, zero, add, scale, resolved, complete, forAmount, cleanNutrients, totals, dayTotals,
     unitsOf, ethanolKcal, weekUnits,
     upsertFood, sameBarcode, logFood, logQuick, logDrink, logWater, findEntry, updateEntry, removeEntry, copyEntries, previousMeal,
-    saveMeal, mealNutrients, logMeal, norm, search, recentEntries, series, averages, calculate, fmtNum, g, summaryText, csv
+    saveMeal, mealNutrients, logMeal, norm, search, recentEntries, series, averages, calculate, fmtNum, g, summaryText, csv,
+    OFF_FIELDS, fromOFF, servingLabel, cleanBrand, checkBarcode, oddCalories
   };
 });
