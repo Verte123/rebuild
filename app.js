@@ -70,7 +70,9 @@
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>',
     skip: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5v13l9-6.5z"/><rect x="15.5" y="5.5" width="3" height="13" rx="1"/></svg>',
-    stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>'
+    stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>'
   };
   const SLOT_NAMES = {
     squat: 'Squat or hack squat', quad2: 'Leg press or split squat', quadIso: 'Leg extension', hinge: 'Hip hinge',
@@ -89,6 +91,7 @@
     else if (ui.tab === 'history') renderHistory();
     else if (ui.tab === 'progress') renderProgress();
     else if (ui.tab === 'stretch') renderStretch();
+    else if (ui.tab === 'food') renderFood();
     else renderSetup();
     renderTop();
   }
@@ -100,6 +103,7 @@
       if (state.stretchActive && state.stretchActive.start) { m.innerHTML = `Stretch <span class="num" style="font-size:18px">${clock(Date.now() - state.stretchActive.start)}</span>`; return; }
       const w = S.weekStats(state, Date.now()); m.textContent = `${w.count} stretch session${w.count === 1 ? '' : 's'} this week`; return;
     }
+    if (ui.tab === 'food') { const ft = F.dayTotals(state, fDay()); m.textContent = `${kc(ft.n.kcal)} of ${kc(F.targets(state).kcal)} kcal`; return; }
     const d = E.dashboard(state, Date.now());
     m.textContent = `${d.weekSessions} of ${d.goal} this week`;
   }
@@ -894,6 +898,303 @@
   }
   function closeReport() { document.body.classList.remove('reporting'); const el = document.getElementById('report'); if (el) el.remove(); render(); }
 
+  /* ------------------------------------------------------------ food */
+  const F = window.Food;
+  F.ensure(state);
+  const kc = v => Math.round(v || 0).toLocaleString('en-GB');
+  const gr = v => F.g(v);
+  const fDay = () => ui.fday && ui.fday <= F.dayKey(Date.now()) ? ui.fday : F.dayKey(Date.now());
+  function dayTitle(k) {
+    const today = F.dayKey(Date.now());
+    if (k === today) return 'Today';
+    if (k === F.addDaysKey(today, -1)) return 'Yesterday';
+    return new Date(F.keyToTime(k)).toLocaleDateString('en-GB', { weekday: 'long' });
+  }
+  function ring(v, target, label, unit, kind) {
+    const r = 30, c = 2 * Math.PI * r, frac = target > 0 ? v / target : 0;
+    const over = kind === 'cap' && frac > 1.02;
+    const col = over ? 'var(--warn)' : 'var(--accent)';
+    return `<div class="ring" role="img" aria-label="${label}: ${kc(v)} of ${kc(target)} ${unit}">
+      <div class="rw"><svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="${r}" fill="none" stroke="var(--sunk)" stroke-width="8"/>
+      <circle cx="38" cy="38" r="${r}" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(Math.min(1, frac) * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 38 38)"/>
+      ${frac > 1 ? `<circle cx="38" cy="38" r="${r}" fill="none" stroke="${over ? 'var(--bad)' : '#E4FF9A'}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(Math.min(1, frac - 1) * c).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 38 38)"/>` : ''}</svg>
+      <b class="num">${unit === 'kcal' ? kc(v) : gr(v)}</b></div><span>${label}</span><em>of ${kc(target)}${unit === 'kcal' ? '' : ' g'}</em></div>`;
+  }
+  function bar(label, v, target, kind, unit) {
+    const frac = target > 0 ? v / target : 0, bad = kind === 'cap' && frac > 1.02, good = kind === 'min' && frac >= 1;
+    return `<div class="fbar"><span>${label}</span><div class="bar"><i class="${bad ? 'over' : good ? 'met' : ''}" style="width:${Math.min(100, frac * 100).toFixed(1)}%"></i></div>
+      <span class="v"><b>${unit === 'L' ? F.fmtNum(v) : gr(v)}</b> ${kind === 'cap' ? 'of ≤' : kind === 'min' && unit !== 'L' ? 'of ≥' : 'of '}${unit === 'L' ? F.fmtNum(target) + ' L' : kc(target) + (unit ? ' ' + unit : '')}</span></div>`;
+  }
+  function entryLine(e) {
+    const amt = e.kind === 'quick' ? 'Quick add' : e.kind === 'alcohol' ? `${kc(e.ml)} ml, ${F.fmtNum(e.units)} units` :
+      (e.servings && Math.abs(e.servings - Math.round(e.servings * 4) / 4) < 0.01 && e.servings !== 0 ? `${F.fmtNum(e.servings)} serving${e.servings === 1 ? '' : 's'}, ` : '') + `${gr(e.amount)} ${e.unit}`;
+    return `<button type="button" class="fentry" data-action="f-entry" data-id="${e.id}"><span class="grow"><b>${esc(e.name)}</b>${e.missing ? ' <span class="tag">values missing</span>' : ''}<br><span class="small">${e.brand ? esc(e.brand) + ' · ' : ''}${amt}</span></span>
+      <span class="fk"><b class="num">${kc(e.n.kcal)}</b><span>${e.kind === 'alcohol' ? F.fmtNum(e.units) + ' units' : 'P ' + gr(e.n.protein)}</span></span></button>`;
+  }
+  function renderFood() {
+    const now = Date.now(), k = fDay(), today = F.dayKey(now), tg = F.targets(state);
+    const es = F.entriesOn(state, k), t = F.totals(es), wk = F.weekUnits(state, k);
+    const meals = F.MEALS.map(([m, name]) => {
+      const list = es.filter(e => e.meal === m && e.kind !== 'water'), mt = F.totals(list);
+      const prev = !list.length && F.previousMeal(state, k, m);
+      return `<section class="fmeal"><div class="fmeal-h"><h3>${name}</h3><span class="small">${list.length ? kc(mt.n.kcal) + ' kcal · P ' + gr(mt.n.protein) + ' g' : ''}</span>
+        ${list.length ? `<button type="button" class="icon-btn" data-action="f-mealmenu" data-v="${m}" aria-label="${name} options">${ICON.more}</button>` : ''}
+        <button type="button" class="pill addp" data-action="f-add" data-v="${m}">${ICON.plus}Add</button></div>
+        ${list.map(entryLine).join('')}
+        ${prev ? `<button type="button" class="linkish" data-action="f-repeat" data-v="${m}" data-k="${prev.k}">Repeat ${prev.k === F.addDaysKey(k, -1) ? (k === today ? "yesterday's" : 'the day before\'s') : esc(new Date(F.keyToTime(prev.k)).toLocaleDateString('en-GB', { weekday: 'long' })) + "'s"} ${name.toLowerCase()} (${prev.entries.length} item${prev.entries.length === 1 ? '' : 's'}, ${kc(F.totals(prev.entries).n.kcal)} kcal)</button>` : ''}
+      </section>`;
+    }).join('');
+    const waterL = t.water / 1000, tgL = tg.waterMl / 1000;
+    const lastWater = es.filter(e => e.kind === 'water').slice(-1)[0];
+    view.innerHTML = `
+      <div class="dayhead"><button type="button" class="icon-btn" data-action="f-day" data-v="-1" aria-label="Previous day">‹</button>
+        <button type="button" class="dayname" data-action="f-pickday"><b>${dayTitle(k)}</b><span>${new Date(F.keyToTime(k)).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: k.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' })}</span></button>
+        <button type="button" class="icon-btn" data-action="f-day" data-v="1" aria-label="Next day" ${k >= today ? 'disabled' : ''}>›</button></div>
+      <section class="panel frings">
+        <div class="rings">${ring(t.n.kcal, tg.kcal, 'Calories', 'kcal', 'cap')}${ring(t.n.protein, tg.protein, 'Protein', 'g', 'min')}${ring(t.n.carbs, tg.carbs, 'Carbs', 'g', 'cap')}${ring(t.n.fat, tg.fat, 'Fat', 'g', 'cap')}</div>
+        <p class="small fleft">${t.n.kcal <= tg.kcal ? `${kc(tg.kcal - t.n.kcal)} kcal left` : `${kc(t.n.kcal - tg.kcal)} kcal over`}${t.n.protein < tg.protein ? ` · ${gr(tg.protein - t.n.protein)} g protein to go` : ' · protein target met'}</p>
+        ${bar('Saturated fat', t.n.sat, tg.sat, 'cap', 'g')}${bar('Fibre', t.n.fibre, tg.fibre, 'min', 'g')}${bar('Sugars', t.n.sugars, tg.sugars, 'cap', 'g')}
+        ${t.missing ? '<p class="small" style="margin:8px 0 0">Some entries are missing values, so these totals may be low.</p>' : ''}
+      </section>
+      <section class="panel fwater">
+        ${bar('Water', waterL, tgL, 'min', 'L')}
+        <div class="row" style="margin-top:8px"><button type="button" class="btn sm grow" data-action="f-water" data-v="250">+250 ml</button><button type="button" class="btn sm grow" data-action="f-water" data-v="500">+500 ml</button><button type="button" class="btn sm grow" data-action="f-water" data-v="custom">Other</button>${lastWater ? `<button type="button" class="btn sm" data-action="f-water-undo" data-id="${lastWater.id}" aria-label="Undo last water">Undo</button>` : ''}</div>
+        <div style="margin-top:12px">${bar('Alcohol this week', wk, tg.unitsWeek, 'cap', 'units')}</div>
+        <p class="small" style="margin:4px 0 0">${t.units ? F.fmtNum(t.units) + ' units on this day. ' : ''}The UK guideline is no more than 14 units a week, spread over three or more days.</p>
+      </section>
+      ${meals}
+      ${foodTrends(k, now)}
+      <p class="small" style="margin:14px 2px">Targets are estimates, not medical advice. Change them in <button type="button" class="linkish" data-tab="setup" style="padding:0">Setup</button>.</p>`;
+  }
+  function foodTrends(k, now) {
+    const tg = F.targets(state), s = F.series(state, k, 14), a7 = F.averages(state, k, 7);
+    if (!s.some(d => d.logged)) return '';
+    const W = chartW(), Ht = 150, m = { l: 34, r: 8, t: 10, b: 22 }, n = s.length, band = (W - m.l - m.r) / n;
+    const max = Math.max(tg.kcal * 1.2, ...s.map(d => d.n.kcal)), Y = v => Ht - m.b - v / max * (Ht - m.t - m.b);
+    charts.fkcal = { cols: s.map((d, i) => ({ d, x: m.l + band * i + band / 2, y: Y(d.n.kcal) })), band, m };
+    const svg = `<div class="chart" data-chart="fkcal"><svg viewBox="0 0 ${W} ${Ht}" role="img" aria-label="Calories, last 14 days">
+      ${[0, tg.kcal].map(v => `<text x="${m.l - 5}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${v ? compact(v) : 0}</text>`).join('')}
+      <line x1="${m.l}" x2="${W - m.r}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--axis)"/>
+      ${s.map((d, i) => d.logged ? `<rect x="${(m.l + band * i + band * 0.18).toFixed(1)}" y="${Y(d.n.kcal).toFixed(1)}" width="${(band * 0.64).toFixed(1)}" height="${(Y(0) - Y(d.n.kcal)).toFixed(1)}" rx="3" fill="${d.k === k ? 'var(--accent)' : 'var(--series-2)'}" opacity="${d.k === k ? 1 : .75}"/>` : '').join('')}
+      <line x1="${m.l}" x2="${W - m.r}" y1="${Y(tg.kcal)}" y2="${Y(tg.kcal)}" stroke="var(--ink)" stroke-dasharray="4 3" opacity=".6"/>
+      <text x="${m.l}" y="${Ht - 5}" font-size="10" fill="var(--muted)">${dShort(s[0].t)}</text><text x="${W - m.r}" y="${Ht - 5}" font-size="10" fill="var(--muted)" text-anchor="end">${dShort(s[n - 1].t)}</text>
+    </svg><div class="tip"></div></div>`;
+    const row = (lab, v, t2, unit, kind) => `<tr><td>${lab}</td><td class="n"><b>${unit === 'kcal' ? kc(v) : gr(v)}</b></td><td class="n small">${kind === 'cap' ? '≤ ' : kind === 'min' ? '≥ ' : ''}${kc(t2)}${unit === 'kcal' ? '' : ' ' + unit}</td></tr>`;
+    return `<h4>Last 14 days</h4><section class="panel">${svg}<p class="small" style="margin:6px 0 10px">Calories each day; the dashed line is your target.</p>
+      ${a7 ? `<p class="lbl">Daily average over the last 7 days (${a7.days} day${a7.days === 1 ? '' : 's'} logged)</p><table class="data"><tr><th></th><th class="n">Average</th><th class="n">Target</th></tr>
+        ${row('Calories', a7.n.kcal, tg.kcal, 'kcal')}${row('Protein', a7.n.protein, tg.protein, 'g', 'min')}${row('Carbs', a7.n.carbs, tg.carbs, 'g')}${row('Fat', a7.n.fat, tg.fat, 'g')}${row('Saturated fat', a7.n.sat, tg.sat, 'g', 'cap')}${row('Fibre', a7.n.fibre, tg.fibre, 'g', 'min')}${row('Sugars', a7.n.sugars, tg.sugars, 'g', 'cap')}
+        <tr><td>Water</td><td class="n"><b>${F.fmtNum(a7.water / 1000)}</b></td><td class="n small">${F.fmtNum(tg.waterMl / 1000)} L</td></tr></table>` : ''}
+      <div class="row" style="margin-top:10px"><button type="button" class="btn sm grow" data-action="f-csv">Food diary as CSV</button></div></section>`;
+  }
+
+  /* food: adding */
+  function foodRow(fd) {
+    const p = fd.per100 || {}, sv = fd.serving;
+    const per = sv ? `${kc((p.kcal || 0) * sv.size / 100)} kcal per ${esc(sv.label || 'serving')} (${F.fmtNum(sv.size)} ${fd.liquid ? 'ml' : 'g'})` : `${kc(p.kcal)} kcal per 100 ${fd.liquid ? 'ml' : 'g'}`;
+    return `<div class="frow"><button type="button" class="frow-main" data-action="f-pick" data-id="${fd.id}"><b>${esc(fd.name)}</b><span>${fd.brand ? esc(fd.brand) + ' · ' : ''}${per}</span></button>
+      <button type="button" class="star" data-action="f-fav" data-id="${fd.id}" aria-pressed="${!!fd.fav}" aria-label="${fd.fav ? 'Remove from favourites' : 'Add to favourites'}">${fd.fav ? '★' : '☆'}</button></div>`;
+  }
+  function addSheetResults(q) {
+    const el = $('#f-results'); if (!el) return;
+    const k = fDay();
+    if (q.trim()) {
+      const hits = F.search(state, q, 40), meals = state.food.meals.filter(m => F.norm(m.name).includes(F.norm(q)));
+      el.innerHTML = (meals.length ? `<p class="lbl">Saved meals</p>${meals.map(mealRow).join('')}` : '') +
+        (hits.length ? `<p class="lbl">Your foods</p>${hits.map(foodRow).join('')}` : `<p class="sub" style="margin:12px 0">No saved food matches “${esc(q)}”. Tap New food to add it.</p>`);
+      return;
+    }
+    const favs = state.food.foods.filter(fd => fd.fav && !fd.hidden).sort((a, b) => F.norm(a.name) < F.norm(b.name) ? -1 : 1);
+    const recent = F.recentEntries(state, k, 15).map(e => state.food.foods.find(fd => fd.id === e.foodId)).filter(fd => fd && !fd.fav && !fd.hidden);
+    const often = F.search(state, '', 30).filter(fd => !fd.fav && !recent.includes(fd)).slice(0, 10);
+    el.innerHTML = (state.food.meals.length ? `<p class="lbl">Saved meals</p>${state.food.meals.map(mealRow).join('')}` : '') +
+      (favs.length ? `<p class="lbl">Favourites</p>${favs.map(foodRow).join('')}` : '') +
+      (recent.length ? `<p class="lbl">Recent</p>${recent.map(foodRow).join('')}` : '') +
+      (often.length ? `<p class="lbl">Your other foods</p>${often.map(foodRow).join('')}` : '') +
+      (!state.food.foods.length ? '<p class="sub" style="margin:12px 0">Foods you add are saved here, so next time it is one tap. Start with New food, or Quick add if you only know the calories.</p>' : '');
+  }
+  function mealRow(m) {
+    const n = F.mealNutrients(state, m);
+    return `<div class="frow"><button type="button" class="frow-main" data-action="f-logmeal" data-id="${m.id}"><b>${esc(m.name)}</b><span>${m.items.length} item${m.items.length === 1 ? '' : 's'} · ${kc(n.kcal)} kcal · P ${gr(n.protein)} g</span></button>
+      <button type="button" class="star" data-action="f-delmeal" data-id="${m.id}" aria-label="Delete saved meal ${esc(m.name)}">×</button></div>`;
+  }
+  function mealChips(cur) {
+    return `<div class="chips" role="group" aria-label="Meal">${F.MEALS.map(([m, n]) => `<button type="button" class="chip" data-action="f-meal" data-v="${m}" aria-pressed="${m === cur}">${n}</button>`).join('')}</div>`;
+  }
+  const pickedMeal = () => { const b = document.querySelector('#sheetbody [data-action="f-meal"][aria-pressed="true"]'); return b ? b.dataset.v : ui.fmeal; };
+  function addSheet(meal) {
+    ui.fmeal = meal || F.guessMeal(Date.now());
+    openSheet(`<h3>Add food</h3>${mealChips(ui.fmeal)}
+      <input type="search" id="f-q" placeholder="Search your foods" autocomplete="off" enterkeyhint="search" style="margin-top:6px">
+      <div class="fquick"><button type="button" class="pill" data-action="f-new">${ICON.plus}New food</button><button type="button" class="pill" data-action="f-quick">Quick add</button><button type="button" class="pill" data-action="f-drink">Alcohol</button></div>
+      <div id="f-results"></div>
+      <div style="height:10px"></div><button type="button" class="btn block" data-action="close-sheet">Done</button>`);
+    addSheetResults('');
+    const q = $('#f-q'); q.addEventListener('input', () => addSheetResults(q.value));
+  }
+  function amountSheet(id, entryId) {
+    const fd = state.food.foods.find(x => x.id === id); if (!fd) return;
+    const editing = entryId ? F.findEntry(state, entryId) : null;
+    const unit = fd.liquid ? 'ml' : 'g', sv = fd.serving;
+    const start = editing ? editing.e.amount : sv ? sv.size : 100;
+    openSheet(`<h3>${esc(fd.name)}</h3><p class="small">${fd.brand ? esc(fd.brand) + ' · ' : ''}${kc((fd.per100 || {}).kcal)} kcal per 100 ${unit}</p>
+      ${editing ? '' : mealChips(ui.fmeal)}
+      <div class="amt"><label class="field grow" style="margin:0"><span>Amount</span><input type="text" inputmode="decimal" id="f-amt" value="${F.fmtNum(start)}"></label><span class="amt-u">${unit}</span></div>
+      ${sv ? `<div class="chips" style="margin-top:8px">${[0.5, 1, 1.5, 2, 3].map(c => `<button type="button" class="chip" data-action="f-serv" data-v="${c * sv.size}">${c === 0.5 ? '½' : c === 1.5 ? '1½' : c} × ${esc(sv.label || 'serving')}</button>`).join('')}</div>`
+        : `<div class="chips" style="margin-top:8px">${[50, 100, 150, 200, 250].map(v => `<button type="button" class="chip" data-action="f-serv" data-v="${v}">${v} ${unit}</button>`).join('')}</div>`}
+      <div id="f-prev" class="fprev"></div>
+      ${!F.complete(fd.per100) ? `<p class="banner warn">This food is missing some values, so they count as zero. <button type="button" class="linkish" data-action="f-editfood" data-id="${fd.id}" style="padding:0">Fill them in</button></p>` : ''}
+      <button type="button" class="btn primary block" data-action="${editing ? 'f-saveentry' : 'f-log'}" data-id="${editing ? entryId : fd.id}">${editing ? 'Save' : 'Add to diary'}</button>
+      <div class="row" style="margin-top:8px"><button type="button" class="btn grow" data-action="f-fav" data-id="${fd.id}">${fd.fav ? '★ Favourite' : '☆ Favourite'}</button><button type="button" class="btn grow" data-action="f-editfood" data-id="${fd.id}">Edit food</button></div>
+      ${editing ? entryFooter(editing) : `<button type="button" class="btn ghost block" data-action="f-add" data-v="${ui.fmeal}">Back</button>`}`);
+    const known = k2 => fd.per100 && fd.per100[k2] != null;
+    const a = $('#f-amt'), upd = () => {
+      const amt = +String(a.value).replace(',', '.') || 0, n = F.forAmount(fd, amt);
+      $('#f-prev').innerHTML = `<div><b class="num">${kc(n.kcal)}</b><span>kcal</span></div><div><b class="num">${gr(n.protein)}</b><span>protein</span></div><div><b class="num">${gr(n.carbs)}</b><span>carbs</span></div><div><b class="num">${gr(n.fat)}</b><span>fat</span></div>
+        <p class="small" style="grid-column:1/-1;margin:6px 0 0">Saturated fat ${known('sat') ? gr(n.sat) + ' g' : 'not known'} · fibre ${known('fibre') ? gr(n.fibre) + ' g' : 'not known'} · sugars ${known('sugars') ? gr(n.sugars) + ' g' : 'not known'}${sv ? ` · ${F.fmtNum(amt / sv.size)} × ${esc(sv.label || 'serving')}` : ''}</p>`;
+    };
+    a.addEventListener('input', upd); upd();
+  }
+  function entryFooter(hit) {
+    const e = hit.e, today = F.dayKey(Date.now());
+    return `${mealChips(e.meal)}
+      <label class="field"><span>When</span><input type="datetime-local" id="f-t" value="${localInput(e.t)}"></label>
+      <div class="row">${hit.k !== today ? `<button type="button" class="btn grow" data-action="f-again" data-id="${e.id}">Add again today</button>` : ''}<button type="button" class="btn ghost danger grow" data-action="f-delentry" data-id="${e.id}">Delete</button></div>`;
+  }
+  function entrySheet(id) {
+    const hit = F.findEntry(state, id); if (!hit) return;
+    const e = hit.e;
+    if (e.kind === 'food' && state.food.foods.some(x => x.id === e.foodId)) return amountSheet(e.foodId, id);
+    if (e.kind === 'quick') return quickSheet(id);
+    openSheet(`<h3>${esc(e.name)}</h3><p class="small">${e.kind === 'alcohol' ? `${kc(e.ml)} ml at ${F.fmtNum(e.abv)}%, ${F.fmtNum(e.units)} units, ` : ''}${kc(e.n.kcal)} kcal</p>
+      ${entryFooter(hit)}<div style="height:8px"></div><button type="button" class="btn primary block" data-action="f-saveentry" data-id="${id}">Save</button>`);
+  }
+  const numField = (id, label, v, ph) => `<label class="field"><span>${label}</span><input type="text" inputmode="decimal" id="${id}" value="${v == null ? '' : F.fmtNum(v)}" placeholder="${ph || ''}"></label>`;
+  function nutrientFields(n, basisLabel) {
+    n = n || {};
+    return `<div class="nutgrid">${F.KEYS.map(k => numField('fn-' + k, F.LABEL[k] + (k === 'kcal' ? ' (kcal)' : ' (g)'), n[k], k === 'kcal' || k === 'protein' || k === 'carbs' || k === 'fat' ? '' : 'unknown')).join('')}</div>
+      <p class="small">${basisLabel}. Leave a box blank if the label doesn't give it.</p>`;
+  }
+  const readNutrients = () => { const o = {}; F.KEYS.forEach(k => { o[k] = ($('#fn-' + k) || {}).value; }); return o; };
+  function foodForm(id, prefill) {
+    const fd = id ? state.food.foods.find(x => x.id === id) : null, p = prefill || {};
+    const src = fd || p;
+    const basis = ui.fbasis = src.serving && !fd ? 'serving' : 'per100';
+    openSheet(`<h3>${fd ? 'Edit food' : 'New food'}</h3>
+      <label class="field"><span>Name</span><input type="text" id="ff-name" value="${esc(src.name || '')}" placeholder="e.g. 0% Greek yogurt"></label>
+      <label class="field"><span>Brand (optional)</span><input type="text" id="ff-brand" value="${esc(src.brand || '')}" placeholder="e.g. Fage"></label>
+      <label class="check"><input type="checkbox" id="ff-liquid" ${src.liquid ? 'checked' : ''}><span class="grow">It's a drink (measured in ml)</span></label>
+      <div class="duo2"><label class="field"><span>Serving size (optional)</span><input type="text" inputmode="decimal" id="ff-ssize" value="${src.serving ? F.fmtNum(src.serving.size) : ''}" placeholder="g or ml"></label>
+        <label class="field"><span>Serving name</span><input type="text" id="ff-slabel" value="${esc(src.serving ? src.serving.label : '')}" placeholder="e.g. pot, slice"></label></div>
+      <p class="lbl" style="margin-top:8px">Values on the label are</p>
+      <div class="seg" role="group"><button type="button" data-action="ff-basis" data-v="per100" aria-pressed="${basis === 'per100'}">Per 100 g or ml</button><button type="button" data-action="ff-basis" data-v="serving" aria-pressed="${basis === 'serving'}">Per serving</button></div>
+      ${nutrientFields(fd ? fd.per100 : p.per100, 'Calories in kcal, the rest in grams')}
+      ${fd ? '' : `<div class="rule"></div>${mealChips(ui.fmeal)}${numField('ff-amt', 'Amount eaten now (g or ml; blank to save without logging)', src.serving ? src.serving.size : 100)}`}
+      <button type="button" class="btn primary block" data-action="ff-save" data-id="${fd ? fd.id : ''}">${fd ? 'Save food' : 'Save and add to diary'}</button>
+      ${fd ? `<div class="row" style="margin-top:8px"><button type="button" class="btn ghost danger grow" data-action="ff-del" data-id="${fd.id}">Remove from my foods</button><button type="button" class="btn grow" data-action="close-sheet">Cancel</button></div>` : `<button type="button" class="btn ghost block" data-action="f-add" data-v="${ui.fmeal}">Back</button>`}`);
+  }
+  function foodFormSave(id) {
+    const name = $('#ff-name').value.trim();
+    if (!name) { toast('Give the food a name.'); $('#ff-name').focus(); return; }
+    const size = +String($('#ff-ssize').value).replace(',', '.') || 0;
+    let n = F.cleanNutrients(readNutrients());
+    if (ui.fbasis === 'serving') {
+      if (!size) { toast('Enter the serving size to use per-serving values.'); $('#ff-ssize').focus(); return; }
+      n = F.scale(n, 100 / size);
+    }
+    if (n.kcal == null) { toast('Enter the calories, at least.'); $('#fn-kcal').focus(); return; }
+    const now = Date.now();
+    const fd = F.upsertFood(state, { id: id || null, name, brand: $('#ff-brand').value, liquid: $('#ff-liquid').checked, per100: n, serving: size ? { size, label: $('#ff-slabel').value || 'serving' } : null, source: 'manual' }, now);
+    if (id) {
+      // Entries logged today from this food pick up corrected values.
+      F.entriesOn(state, F.dayKey(now)).filter(e => e.foodId === id).forEach(e => F.updateEntry(state, e.id, { amount: e.amount }, now));
+      save(true); closeSheet(); render(); toast('Food saved.'); return;
+    }
+    const amt = +String(($('#ff-amt') || {}).value || '').replace(',', '.');
+    if (amt > 0) { F.logFood(state, fd, amt, pickedMeal(), F.entryTime(fDay(), now), now); toast(`Added to ${F.MEAL_NAME[pickedMeal()].toLowerCase()}.`); }
+    else toast('Saved to your foods.');
+    save(true); closeSheet(); render();
+  }
+  function quickSheet(entryId) {
+    const hit = entryId ? F.findEntry(state, entryId) : null, e = hit && hit.e;
+    openSheet(`<h3>Quick add</h3><p class="small">For when you only know the numbers, e.g. from a menu.</p>
+      ${hit ? '' : mealChips(ui.fmeal)}
+      <label class="field"><span>Name (optional)</span><input type="text" id="fq-name" value="${esc(e ? e.name : '')}" placeholder="e.g. Nando's chicken wrap"></label>
+      ${nutrientFields(e ? e.n : null, 'For the whole amount eaten')}
+      <button type="button" class="btn primary block" data-action="fq-save" data-id="${entryId || ''}">${hit ? 'Save' : 'Add to diary'}</button>
+      ${hit ? entryFooter(hit) : `<button type="button" class="btn ghost block" data-action="f-add" data-v="${ui.fmeal}">Back</button>`}`);
+  }
+  function drinkSheet() {
+    openSheet(`<h3>Alcohol</h3><p class="small">Units are worked out the NHS way: strength (% ABV) × ml ÷ 1,000. Calories are NHS figures for the drink, without mixers.</p>
+      ${mealChips(ui.fmeal)}
+      <div class="row" style="margin:8px 0"><span class="lbl grow" style="margin:0">How many</span><div class="stepper" style="width:150px"><button type="button" data-action="fd-count" data-v="-1">−</button><input type="text" inputmode="decimal" id="fd-n" value="1"><button type="button" data-action="fd-count" data-v="1">+</button></div></div>
+      ${F.DRINKS.map(d => `<button type="button" class="opt" data-action="fd-log" data-v="${d.id}"><b>${esc(d.name)}</b><span>${d.ml} ml at ${d.abv}% · ${F.fmtNum(F.unitsOf(d.ml, d.abv))} units · ${d.kcal} kcal</span></button>`).join('')}
+      <p class="lbl" style="margin-top:14px">Something else</p>
+      <div class="nutgrid">${numField('fd-ml', 'Volume (ml)', null)}${numField('fd-abv', 'Strength (% ABV)', null)}${numField('fd-kcal', 'Calories (optional)', null, 'estimate')}</div>
+      <label class="field"><span>Name (optional)</span><input type="text" id="fd-name" placeholder="e.g. Gin and slimline tonic"></label>
+      <button type="button" class="btn primary block" data-action="fd-custom">Add drink</button>
+      <button type="button" class="btn ghost block" data-action="f-add" data-v="${ui.fmeal}">Back</button>`);
+  }
+  function saveMealSheet(meal) {
+    const es = F.entriesOn(state, fDay()).filter(e => e.meal === meal && e.kind !== 'water');
+    openSheet(`<h3>Save ${F.MEAL_NAME[meal].toLowerCase()} as a meal</h3><p class="small">Then add all ${es.length} item${es.length === 1 ? '' : 's'} in one tap from Add food.</p>
+      <label class="field"><span>Meal name</span><input type="text" id="fm-name" placeholder="e.g. Usual breakfast"></label>
+      <div class="panel tight">${es.map(e => `<p class="small" style="margin:2px 0">${esc(e.name)}${e.amount ? ', ' + gr(e.amount) + ' ' + (e.unit || '') : ''}</p>`).join('')}</div>
+      <button type="button" class="btn primary block" data-action="fm-save" data-v="${meal}">Save meal</button>
+      <button type="button" class="btn ghost block" data-action="close-sheet">Cancel</button>`);
+  }
+  function mealMenu(meal) {
+    const k = fDay(), today = F.dayKey(Date.now()), es = F.entriesOn(state, k).filter(e => e.meal === meal && e.kind !== 'water');
+    openSheet(`<h3>${F.MEAL_NAME[meal]}</h3><p class="small">${es.length} item${es.length === 1 ? '' : 's'}, ${kc(F.totals(es).n.kcal)} kcal</p>
+      <button type="button" class="opt" data-action="f-savemeal" data-v="${meal}"><b>Save as a meal</b><span>Log the same foods again in one tap</span></button>
+      ${k !== today ? `<button type="button" class="opt" data-action="f-copytoday" data-v="${meal}"><b>Copy to today</b><span>Adds these items to today's ${F.MEAL_NAME[meal].toLowerCase()}</span></button>` : ''}
+      <button type="button" class="opt" data-action="f-clearmeal" data-v="${meal}"><b style="color:var(--bad)">Delete these entries</b><span>Removes all ${es.length} from this day</span></button>
+      <div style="height:10px"></div><button type="button" class="btn block" data-action="close-sheet">Close</button>`);
+  }
+
+  /* food: targets and calculator (Setup) */
+  function targetsPanel() {
+    const tg = F.targets(state);
+    const f2 = (k, label, unit) => `<label class="field tgt"><span>${label}</span><span class="row"><input type="text" inputmode="decimal" data-target="${k}" value="${k === 'waterMl' ? F.fmtNum(tg[k] / 1000) : F.fmtNum(tg[k])}"><span class="small" style="width:44px">${unit}</span></span></label>`;
+    return `<div class="panel"><div class="tgtgrid">${f2('kcal', 'Calories', 'kcal')}${f2('protein', 'Protein (at least)', 'g')}${f2('carbs', 'Carbs', 'g')}${f2('fat', 'Fat', 'g')}${f2('sat', 'Saturated fat (at most)', 'g')}${f2('fibre', 'Fibre (at least)', 'g')}${f2('sugars', 'Sugars (at most)', 'g')}${f2('waterMl', 'Water', 'L')}${f2('unitsWeek', 'Alcohol a week (at most)', 'units')}</div>
+      <button type="button" class="btn block" data-action="calc-open" style="margin-top:8px">Work out my targets</button>
+      <p class="small" style="margin-top:8px">Started from your glucose-aware split: ${F.DEFAULT_TARGETS.kcal.toLocaleString('en-GB')} kcal, ${F.DEFAULT_TARGETS.protein} g protein, ${F.DEFAULT_TARGETS.carbs} g carbs, ${F.DEFAULT_TARGETS.fat} g fat. Estimates, not medical advice.</p></div>`;
+  }
+  function calcSheet(result) {
+    const c = Object.assign({ sex: 'male', age: '', height: '', weight: '', bodyFat: '', activity: 'moderate', goal: 'build', preset: 'glucose', method: 'msj', surplus: 250, deficit: 400 }, state.settings.calc || {});
+    const seg = (act, cur, opts) => `<div class="seg" role="group">${opts.map(([v, l]) => `<button type="button" data-action="${act}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
+    const r = result;
+    openSheet(`<h3>Work out my targets</h3>
+      <p class="lbl">Sex</p>${seg('calc-sex', c.sex, [['male', 'Male'], ['female', 'Female']])}
+      <div class="nutgrid">${numField('cc-age', 'Age', c.age)}${numField('cc-height', 'Height (cm)', c.height)}${numField('cc-weight', 'Weight (kg)', c.weight)}${numField('cc-bf', 'Body fat % (optional)', c.bodyFat, 'optional')}</div>
+      <label class="field"><span>Activity</span><select id="cc-act">${F.ACTIVITY.map(a => `<option value="${a.id}" ${a.id === c.activity ? 'selected' : ''}>${a.name}: ${a.note}</option>`).join('')}</select></label>
+      <p class="lbl">Goal</p>${seg('calc-goal', c.goal, [['build', 'Build muscle'], ['maintain', 'Maintain'], ['lose', 'Lose fat']])}
+      <p class="lbl" style="margin-top:10px">Split</p>${seg('calc-preset', c.preset, [['glucose', 'Glucose-aware'], ['standard', 'Standard']])}
+      <p class="small" style="margin-top:4px">${F.PRESETS[c.preset].note}</p>
+      <label class="field"><span>Resting energy formula</span><select id="cc-method"><option value="msj" ${c.method === 'msj' ? 'selected' : ''}>Mifflin-St Jeor</option><option value="katch" ${c.method === 'katch' ? 'selected' : ''}>Katch-McArdle (needs body fat %)</option><option value="average" ${c.method === 'average' ? 'selected' : ''}>Average of both</option></select></label>
+      ${numField('cc-adj', c.goal === 'lose' ? 'Daily deficit (kcal, 300–500)' : 'Daily surplus for building muscle (kcal)', c.goal === 'lose' ? c.deficit : c.surplus)}
+      <button type="button" class="btn primary block" data-action="calc-run">Work it out</button>
+      ${r ? `<div class="panel tight" style="margin-top:12px"><p class="lbl">Result</p>
+        <div class="statline"><div><b>${kc(r.kcal)}</b><span>kcal</span></div><div><b>${r.protein}</b><span>protein g</span></div><div><b>${r.carbs}</b><span>carbs g</span></div><div><b>${r.fat}</b><span>fat g</span></div></div>
+        <p class="small">Resting ${kc(r.resting)} kcal (${r.method === 'msj' ? 'Mifflin-St Jeor' : r.method === 'katch' ? 'Katch-McArdle' : 'average of both'}${r.katch != null && r.method === 'msj' ? `; Katch-McArdle gives ${kc(r.katch)}` : ''}) × ${r.factor} activity = ${kc(r.maintenance)} to maintain, ${r.adj >= 0 ? '+' : '−'}${kc(Math.abs(r.adj))} for your goal.</p>
+        ${r.warnings.map(w => `<p class="banner warn">${esc(w)}</p>`).join('')}
+        <button type="button" class="btn primary block" data-action="calc-apply">Use these targets</button>
+        <p class="small" style="margin-top:6px">Replaces calories, protein, carbs and fat. Saturated fat, fibre, sugars, water and alcohol stay as they are.</p></div>` : ''}
+      <button type="button" class="btn ghost block" data-action="close-sheet">Close</button>`);
+    ui.calcResult = r || null;
+  }
+  function calcRead() {
+    const c = Object.assign({}, state.settings.calc || {});
+    const num = id => { const v = +String(($('#' + id) || {}).value || '').replace(',', '.'); return isNaN(v) ? '' : v; };
+    c.sex = (document.querySelector('[data-action="calc-sex"][aria-pressed="true"]') || {}).dataset.v || 'male';
+    c.goal = (document.querySelector('[data-action="calc-goal"][aria-pressed="true"]') || {}).dataset.v || 'build';
+    c.preset = (document.querySelector('[data-action="calc-preset"][aria-pressed="true"]') || {}).dataset.v || 'glucose';
+    c.age = num('cc-age'); c.height = num('cc-height'); c.weight = num('cc-weight'); c.bodyFat = $('#cc-bf').value.trim() === '' ? '' : num('cc-bf');
+    c.activity = $('#cc-act').value; c.method = $('#cc-method').value;
+    const adj = num('cc-adj'); if (adj !== '') { if (c.goal === 'lose') c.deficit = adj; else c.surplus = adj; }
+    state.settings.calc = c; save();
+    return c;
+  }
+
   /* ------------------------------------------------------------ progress */
   const charts = {};
   function chartW() { return Math.max(260, Math.min(560, document.documentElement.clientWidth) - 64); }
@@ -1057,6 +1358,9 @@
         } else if (id === 'vol') {
           const c = charts.vol; const i = Math.max(0, Math.min(c.cols.length - 1, Math.floor((px - c.m.l) / c.band)));
           const col = c.cols[i]; html = `<b>${kg(col.d.volume)} kg</b><br>w/c ${dShort(col.d.week)}, ${col.d.sessions} session${col.d.sessions === 1 ? '' : 's'}`; x = col.x; y = col.y;
+        } else if (id === 'fkcal') {
+          const c = charts.fkcal; if (!c) return; const i = Math.max(0, Math.min(c.cols.length - 1, Math.floor((px - c.m.l) / c.band))), col = c.cols[i];
+          html = col.d.logged ? `<b>${kc(col.d.n.kcal)} kcal</b><br>${dShort(col.d.t)}, protein ${gr(col.d.n.protein)} g` : `${dShort(col.d.t)}<br>Nothing logged`; x = col.x; y = col.y;
         } else if (id === 'hip') {
           const c = charts.hip; if (!c || !c.pts.length) return;
           const p = c.pts.reduce((a, b) => Math.abs(b.x - px) < Math.abs(a.x - px) ? b : a);
@@ -1113,6 +1417,9 @@
         <label class="check"><input type="checkbox" data-setting="hipCheck" ${st.hipCheck !== false ? 'checked' : ''}><span class="grow">Ask about hip and lower back stiffness each morning</span></label>
       </div>
 
+      <h4>Food targets</h4>
+      ${targetsPanel()}
+
       <h4>Your exercises</h4>
       <div class="panel">
         ${excluded.length ? `<p class="lbl">Never suggested</p>${excluded.map(id => `<div class="check"><span class="grow">${esc(ex(id) ? ex(id).name : id)}</span><button type="button" class="btn" style="min-height:38px" data-action="unexclude" data-ex="${id}">Bring back</button></div>`).join('')}<div class="rule"></div>` : ''}
@@ -1141,7 +1448,7 @@
           <button type="button" class="btn block danger" data-action="erase">Erase all data</button>
         </div>
       </div>
-      <p class="small" style="margin:18px 0">Rebuild 1.5. Session and stretch plans are general training guidance, not medical advice.</p>`;
+      <p class="small" style="margin:18px 0">Rebuild 1.6. Session and stretch plans are general training guidance, not medical advice.</p>`;
   }
 
   async function backup() {
@@ -1284,8 +1591,118 @@
       case 'report-days': hipReport(v === 'all' ? 'all' : +v); break;
       case 'report-print': window.print(); break;
       case 'report-close': closeReport(); break;
+      case 'f-day': { const nk = F.addDaysKey(fDay(), +v), today = F.dayKey(Date.now()); ui.fday = nk >= today ? null : nk; renderFood(); renderTop(); window.scrollTo(0, 0); break; }
+      case 'f-pickday': openSheet(`<h3>Go to a day</h3><input type="date" id="f-date" value="${fDay()}" max="${F.dayKey(Date.now())}"><div style="height:12px"></div><button type="button" class="btn primary block" data-action="f-goday">Go</button><button type="button" class="btn ghost block" data-action="f-goday" data-v="today">Today</button>`); break;
+      case 'f-goday': { const val = v === 'today' ? '' : ($('#f-date') || {}).value; ui.fday = val && val < F.dayKey(Date.now()) ? val : null; closeSheet(); renderFood(); renderTop(); window.scrollTo(0, 0); break; }
+      case 'f-add': addSheet(v); break;
+      case 'f-meal': el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el))); ui.fmeal = v; break;
+      case 'f-pick': amountSheet(el.dataset.id); break;
+      case 'f-fav': {
+        const fd = state.food.foods.find(x => x.id === el.dataset.id); if (!fd) break;
+        fd.fav = !fd.fav; fd.updatedAt = Date.now(); save();
+        if ($('#f-results')) addSheetResults($('#f-q').value); else el.textContent = fd.fav ? '★ Favourite' : '☆ Favourite';
+        break;
+      }
+      case 'f-serv': { const a2 = $('#f-amt'); a2.value = F.fmtNum(+v); a2.dispatchEvent(new Event('input')); break; }
+      case 'f-log': {
+        const fd = state.food.foods.find(x => x.id === el.dataset.id), amt = +String($('#f-amt').value).replace(',', '.');
+        if (!fd || !(amt > 0)) { toast('Enter how much you had.'); break; }
+        const now = Date.now(), meal = pickedMeal();
+        F.logFood(state, fd, amt, meal, F.entryTime(fDay(), now), now); save(true); render();
+        addSheet(meal); toast(`${fd.name} added to ${F.MEAL_NAME[meal].toLowerCase()}.`); break;
+      }
+      case 'f-entry': entrySheet(el.dataset.id); break;
+      case 'f-saveentry': {
+        const ch = { meal: pickedMeal() }, ta = $('#f-amt'), tt = $('#f-t');
+        if (ta) { const amt = +String(ta.value).replace(',', '.'); if (!(amt >= 0)) { toast('Enter how much you had.'); break; } ch.amount = amt; }
+        if (tt && tt.value) { const t2 = new Date(tt.value).getTime(); if (!isNaN(t2)) ch.t = t2; }
+        F.updateEntry(state, el.dataset.id, ch, Date.now()); save(true); closeSheet(); render(); break;
+      }
+      case 'f-delentry': F.removeEntry(state, el.dataset.id, Date.now()); save(true); closeSheet(); render(); toast('Entry deleted.'); break;
+      case 'f-again': { const hit = F.findEntry(state, el.dataset.id); if (hit) { const now = Date.now(); F.copyEntries(state, [hit.e], F.dayKey(now), hit.e.meal, now); save(true); closeSheet(); render(); toast('Added to today.'); } break; }
+      case 'f-new': foodForm(null); break;
+      case 'f-editfood': foodForm(el.dataset.id); break;
+      case 'ff-basis': el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el))); ui.fbasis = v; break;
+      case 'ff-save': foodFormSave(el.dataset.id || null); break;
+      case 'ff-del': {
+        const fd = state.food.foods.find(x => x.id === el.dataset.id);
+        if (fd && confirm(`Remove ${fd.name} from your foods? Diary entries stay.`)) { fd.hidden = true; fd.fav = false; fd.updatedAt = Date.now(); save(true); closeSheet(); render(); }
+        break;
+      }
+      case 'f-quick': quickSheet(null); break;
+      case 'fq-save': {
+        const n = readNutrients(); if (F.cleanNutrients(n).kcal == null) { toast('Enter the calories, at least.'); $('#fn-kcal').focus(); break; }
+        const now = Date.now(), id = el.dataset.id;
+        if (id) { const ch = { n, name: $('#fq-name').value, meal: pickedMeal() }, tt = $('#f-t'); if (tt && tt.value) ch.t = new Date(tt.value).getTime(); F.updateEntry(state, id, ch, now); }
+        else F.logQuick(state, Object.assign({ name: $('#fq-name').value }, n), pickedMeal(), F.entryTime(fDay(), now), now);
+        save(true); closeSheet(); render(); toast(id ? 'Saved.' : 'Added.'); break;
+      }
+      case 'f-drink': drinkSheet(); break;
+      case 'fd-count': { const inp = $('#fd-n'); inp.value = F.fmtNum(Math.max(1, (+String(inp.value).replace(',', '.') || 1) + +v)); break; }
+      case 'fd-log': case 'fd-custom': {
+        const cnt = +String($('#fd-n').value).replace(',', '.') || 1, now = Date.now();
+        let d;
+        if (a === 'fd-log') d = F.DRINKS.find(x => x.id === v);
+        else {
+          const num = id => { const x = String($('#' + id).value).trim().replace(',', '.'); return x === '' ? null : +x; };
+          const ml = num('fd-ml'), abv = num('fd-abv'), kcal = num('fd-kcal');
+          if (!(ml > 0) || !(abv >= 0 && abv < 100)) { toast('Enter the volume and strength.'); break; }
+          d = { name: $('#fd-name').value.trim() || `${ml} ml at ${abv}%`, ml, abv, kcal: kcal != null && kcal >= 0 ? kcal : null };
+        }
+        if (!d) break;
+        const e = F.logDrink(state, d, cnt, pickedMeal(), F.entryTime(fDay(), now), now); save(true); closeSheet(); render();
+        toast(`Added: ${F.fmtNum(e.units)} units, ${kc(e.n.kcal)} kcal.`); break;
+      }
+      case 'f-water': {
+        let ml = +v;
+        if (v === 'custom') { const r2 = prompt('How much water, in ml?', '330'); if (r2 == null) break; ml = +String(r2).replace(',', '.'); }
+        if (!(ml > 0) || ml > 5000) { toast('Enter an amount in ml.'); break; }
+        const now = Date.now(); F.logWater(state, ml, F.entryTime(fDay(), now), now); save(true); renderFood(); break;
+      }
+      case 'f-water-undo': F.removeEntry(state, el.dataset.id, Date.now()); save(true); renderFood(); break;
+      case 'f-repeat': {
+        const prev = F.previousMeal(state, fDay(), v); if (!prev) break;
+        const n = F.copyEntries(state, prev.entries, fDay(), v, Date.now()); save(true); render(); toast(`Added ${n} item${n === 1 ? '' : 's'}.`); break;
+      }
+      case 'f-mealmenu': mealMenu(v); break;
+      case 'f-savemeal': saveMealSheet(v); break;
+      case 'fm-save': {
+        const name = $('#fm-name').value.trim(); if (!name) { toast('Give the meal a name.'); $('#fm-name').focus(); break; }
+        F.saveMeal(state, name, F.entriesOn(state, fDay()).filter(e => e.meal === v && e.kind !== 'water'), Date.now()); save(true); closeSheet(); render(); toast(`Saved “${name}”.`); break;
+      }
+      case 'f-copytoday': { const now = Date.now(), n = F.copyEntries(state, F.entriesOn(state, fDay()).filter(e => e.meal === v && e.kind !== 'water'), F.dayKey(now), v, now); save(true); closeSheet(); render(); toast(`Copied ${n} item${n === 1 ? '' : 's'} to today.`); break; }
+      case 'f-clearmeal': {
+        const es = F.entriesOn(state, fDay()).filter(e => e.meal === v && e.kind !== 'water');
+        if (confirm(`Delete all ${es.length} entries from ${F.MEAL_NAME[v].toLowerCase()}?`)) { const now = Date.now(); es.forEach(e => F.removeEntry(state, e.id, now)); save(true); closeSheet(); render(); }
+        break;
+      }
+      case 'f-logmeal': {
+        const m = state.food.meals.find(x => x.id === el.dataset.id); if (!m) break;
+        const now = Date.now(), meal = pickedMeal(), n = F.logMeal(state, m, meal, F.entryTime(fDay(), now), now); save(true); closeSheet(); render();
+        toast(`Added ${m.name} (${n} item${n === 1 ? '' : 's'}) to ${F.MEAL_NAME[meal].toLowerCase()}.`); break;
+      }
+      case 'f-delmeal': {
+        const m = state.food.meals.find(x => x.id === el.dataset.id);
+        if (m && confirm(`Delete the saved meal “${m.name}”? Diary entries stay.`)) { state.food.meals = state.food.meals.filter(x => x !== m); state.deleted = (state.deleted || []).concat([{ id: m.id, t: Date.now() }]); save(true); addSheetResults($('#f-q').value); }
+        break;
+      }
+      case 'f-csv': shareFile(F.csv(state), `food-diary-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv', 'Food diary'); break;
+      case 'calc-open': calcSheet(null); break;
+      case 'calc-sex': case 'calc-goal': case 'calc-preset': el.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === el))); calcRead(); calcSheet(ui.calcResult); break;
+      case 'calc-run': {
+        const c = calcRead();
+        if (!(c.age >= 16 && c.age <= 100) || !(c.height >= 120 && c.height <= 230) || !(c.weight >= 35 && c.weight <= 300)) { toast('Enter your age, height in cm and weight in kg.'); break; }
+        const pr = F.PRESETS[c.preset] || F.PRESETS.glucose;
+        calcSheet(F.calculate({ sex: c.sex, age: c.age, height: c.height, weight: c.weight, bodyFat: c.bodyFat, activity: c.activity, goal: c.goal, method: c.method, surplus: c.surplus, deficit: c.deficit, proteinPerKg: pr.proteinPerKg, fatPercent: pr.fatPercent }));
+        const sb = $('#sheet'); if (sb) sb.scrollTop = sb.scrollHeight; break;
+      }
+      case 'calc-apply': {
+        const r2 = ui.calcResult; if (!r2) break;
+        state.settings.targets = Object.assign(F.targets(state), { kcal: r2.kcal, protein: r2.protein, carbs: r2.carbs, fat: r2.fat });
+        save(true); closeSheet(); render(); toast('Targets updated.'); break;
+      }
       case 'backup': backup(); break;
-      case 'copy-claude': copyText(E.exportSummary(state, 14, Date.now()) + stretchSummaryText(14) + H.summaryText(state, 14, Date.now())); break;
+      case 'copy-claude': copyText(E.exportSummary(state, 14, Date.now()) + stretchSummaryText(14) + H.summaryText(state, 14, Date.now()) + F.summaryText(state, 14, Date.now())); break;
       case 'erase': {
         const inCloud = Cloud && Cloud.signedIn();
         const msg = inCloud ? 'Erase every session, setting and exercise on this phone AND in your cloud copy? This cannot be undone.'
@@ -1381,6 +1798,11 @@
       const d = t.closest('details'); const sm = d && d.querySelector('summary .small');
       if (sm) { const g = E.EQUIPMENT_GROUPS.find(x => x.items.some(i => i.id === t.dataset.eq)); sm.textContent = `${g.items.filter(i => state.settings.equipment[i.id]).length} of ${g.items.length} ticked`; }
     } else if (t.dataset.setting) { state.settings[t.dataset.setting] = t.checked; save(); }
+    else if (t.dataset.target) {
+      const key = t.dataset.target, val = +String(t.value).replace(',', '.');
+      if (!(val >= 0) || String(t.value).trim() === '') { toast('Enter a number.'); t.value = F.fmtNum(key === 'waterMl' ? F.targets(state)[key] / 1000 : F.targets(state)[key]); return; }
+      state.settings.targets = Object.assign(F.targets(state), { [key]: key === 'waterMl' ? Math.round(val * 1000) : val }); save();
+    }
     else if (t.dataset.action === 'progress-ex') { ui.progressEx = t.value; save(); renderProgress(); }
     else if (t.dataset.action === 'restore' && t.files && t.files[0]) {
       const r = new FileReader();

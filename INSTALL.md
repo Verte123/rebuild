@@ -6,7 +6,7 @@ Rebuild is a small web app that builds a gym session to fit the time you have, p
 
 **What is in the folder**
 
-`index.html`, `app.js`, `engine.js`, `guides.js`, `stretch.js` and `hip.js` are the app itself. `cloud.js`, `firebase.js` and `cloud-config.js` handle cloud saving. `sw.js` and `manifest.webmanifest` let it install to the home screen and work without signal. The `icons` folder holds the app icon. (The `fonts` folder is no longer used: the app now uses the iPhone's own rounded font.) This file is only instructions and is not needed by the app.
+`index.html`, `app.js`, `engine.js`, `guides.js`, `stretch.js`, `hip.js` and `food.js` are the app itself. `cloud.js`, `firebase.js` and `cloud-config.js` handle cloud saving. `sw.js` and `manifest.webmanifest` let it install to the home screen and work without signal. The `icons` folder holds the app icon. (The `fonts` folder is no longer used: the app now uses the iPhone's own rounded font.) This file is only instructions and is not needed by the app.
 
 **Step 1: put it on GitHub Pages (about ten minutes, easiest on your PC)**
 
@@ -88,4 +88,8 @@ The rest and stretch timers count from timestamps, so they are correct when you 
 **Hip and lower back check**
 
 Each morning after a Rebuild gym session, Home asks how stiff your hip and lower back are (1 = none, 10 = severe). After a day with no Rebuild session it asks "Trained yesterday?" first, so training elsewhere (rugby, a run) can be noted too. Scores, a chart with training days marked, a printable GP or physio report (Print, then Save to Files as a PDF) and a CSV file are on the Progress tab. The check can be switched off in Setup. Checks are saved with cloud saving and included in "Copy the last 14 days for Claude".
+
+**Food diary**
+
+The Food tab shows the day's calories, protein, carbs and fat as rings, with saturated fat, fibre and sugars, water, and alcohol units for the week against the UK guideline of 14. Use the arrows or tap the date to go back to an earlier day. Add food to each meal from your saved foods (favourites, recent and most used first), as a new food from its label (per 100 g or per serving; leave unknown values blank), as a quick add when you only know the numbers, or as a drink using NHS units and calories. Each meal can be repeated from the previous day, saved as a meal to log in one tap, or copied to today. Targets are in Setup, with a calculator (Mifflin-St Jeor or Katch-McArdle) that only changes them when you say so. Food is saved with cloud saving, one record per day, and included in "Copy the last 14 days for Claude". The diary can be exported as a CSV file from the bottom of the Food tab.
 
