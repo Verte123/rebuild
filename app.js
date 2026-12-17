@@ -72,6 +72,7 @@
     skip: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5v13l9-6.5z"/><rect x="15.5" y="5.5" width="3" height="13" rx="1"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
     scan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 9v6M11 9v6M14 9v6M17 9v6"/></svg>',
+    camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/></svg>'
   };
@@ -928,7 +929,7 @@
       <span class="v"><b>${unit === 'L' ? F.fmtNum(v) : gr(v)}</b> ${kind === 'cap' ? 'of ≤' : kind === 'min' && unit !== 'L' ? 'of ≥' : 'of '}${unit === 'L' ? F.fmtNum(target) + ' L' : kc(target) + (unit ? ' ' + unit : '')}</span></div>`;
   }
   function entryLine(e) {
-    const amt = e.kind === 'quick' ? 'Quick add' : e.kind === 'alcohol' ? `${kc(e.ml)} ml, ${F.fmtNum(e.units)} units` :
+    const amt = e.kind === 'quick' ? (e.amount ? `${gr(e.amount)} g` : 'Quick add') : e.kind === 'alcohol' ? `${kc(e.ml)} ml, ${F.fmtNum(e.units)} units` :
       (e.servings && Math.abs(e.servings - Math.round(e.servings * 4) / 4) < 0.01 && e.servings !== 0 ? `${F.fmtNum(e.servings)} serving${e.servings === 1 ? '' : 's'}, ` : '') + `${gr(e.amount)} ${e.unit}`;
     return `<button type="button" class="fentry" data-action="f-entry" data-id="${e.id}"><span class="grow"><b>${esc(e.name)}</b>${e.missing ? ' <span class="tag">values missing</span>' : ''}<br><span class="small">${e.brand ? esc(e.brand) + ' · ' : ''}${amt}</span></span>
       <span class="fk"><b class="num">${kc(e.n.kcal)}</b><span>${e.kind === 'alcohol' ? F.fmtNum(e.units) + ' units' : 'P ' + gr(e.n.protein)}</span></span></button>`;
@@ -957,6 +958,7 @@
         <p class="small fleft">${t.n.kcal <= tg.kcal ? `${kc(tg.kcal - t.n.kcal)} kcal left` : `${kc(t.n.kcal - tg.kcal)} kcal over`}${t.n.protein < tg.protein ? ` · ${gr(tg.protein - t.n.protein)} g protein to go` : ' · protein target met'}</p>
         ${bar('Saturated fat', t.n.sat, tg.sat, 'cap', 'g')}${bar('Fibre', t.n.fibre, tg.fibre, 'min', 'g')}${bar('Sugars', t.n.sugars, tg.sugars, 'cap', 'g')}${bar('Salt', t.n.salt, tg.salt, 'cap', 'g')}
         ${t.missing ? '<p class="small" style="margin:8px 0 0">Some entries are missing values, so these totals may be low.</p>' : ''}
+        ${k === F.dayKey(Date.now()) ? '<button type="button" class="btn block" data-action="ai-suggest" style="margin-top:12px">What should I eat?</button>' : ''}
       </section>
       <section class="panel fwater">
         ${bar('Water', waterL, tgL, 'min', 'L')}
@@ -1028,7 +1030,7 @@
     ui.fmeal = meal || F.guessMeal(Date.now());
     openSheet(`<h3>Add food</h3>${mealChips(ui.fmeal)}
       <div class="fsearch"><input type="search" id="f-q" placeholder="Search foods" autocomplete="off" enterkeyhint="search"><button type="button" class="btn primary" data-action="f-scan">${ICON.scan}Scan</button></div>
-      <div class="fquick"><button type="button" class="pill" data-action="f-new">${ICON.plus}New food</button><button type="button" class="pill" data-action="f-quick">Quick add</button><button type="button" class="pill" data-action="f-drink">Alcohol</button></div>
+      <div class="fquick"><button type="button" class="pill" data-action="f-new">New food</button><button type="button" class="pill" data-action="f-quick">Quick add</button><button type="button" class="pill" data-action="f-drink">Alcohol</button><button type="button" class="pill" data-action="ai-photo">${ICON.camera}Photo</button></div>
       <div id="f-results"></div><div id="f-off"></div>
       <div style="height:10px"></div><button type="button" class="btn block" data-action="close-sheet">Done</button>`);
     addSheetResults('');
@@ -1329,6 +1331,151 @@
     else if ($('#sc-v') && !scan && $('#sheet').classList.contains('on')) startScan();
   });
 
+  /* food: Claude (plate photos and meal ideas) */
+  // The API key stays in this phone's storage under its own name, so cloud saving and backups never include it.
+  const A = window.AI, AI_KEY = 'rebuild.claudeKey';
+  const aiKey = () => { try { return localStorage.getItem(AI_KEY) || ''; } catch (e) { return ''; } };
+  function aiPanel() {
+    const key = aiKey();
+    return `<div class="panel">
+      <p class="small" style="margin-top:0">Estimate a plate from a photo, and get meal ideas that fit what's left of your day. Both use Claude with your own API key from console.anthropic.com (API keys). Each request costs a few pence on your Claude account; set a monthly limit there to be safe.</p>
+      ${key ? `<div class="row"><span class="grow">Key saved: <span class="num">sk-ant-…${esc(key.slice(-4))}</span></span><button type="button" class="btn sm" data-action="ai-forget">Remove</button></div>`
+        : `<div class="row"><input type="password" id="ai-key" class="grow" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="btn" data-action="ai-savekey">Save</button></div>`}
+      <p class="small">The key is kept on this phone only. It isn't in cloud saving or backups, so add it on each device. Photos and your food log for the day go to Anthropic when you ask; nothing is sent otherwise.</p>
+      <label class="field"><span>About you, for meal ideas (optional)</span><textarea id="ai-notes" rows="3" placeholder="e.g. 57, training for strength, keeping blood sugar steady, no mushrooms, cook most evenings">${esc(state.settings.foodNotes || '')}</textarea></label>
+    </div>`;
+  }
+  function needKey(what) {
+    openSheet(`<h3>Add a Claude API key first</h3><p class="sub">To ${what}, Rebuild asks Claude using your own API key. Get one at console.anthropic.com (API keys), then paste it in Setup.</p>
+      <button type="button" class="btn primary block" data-tab="setup">Go to Setup</button>
+      <button type="button" class="btn ghost block" data-action="close-sheet">Not now</button>`);
+  }
+
+  // Plate photo: pick or take a photo, shrink it, ask Claude, then show editable rows.
+  function photoSheet() {
+    if (!aiKey()) return needKey('estimate a plate from a photo');
+    openSheet(`<h3>Estimate from a photo</h3><p class="small">Get the whole plate in shot, from a little above. Claude estimates each item; you can change the amounts before adding them.</p>
+      ${mealChips(ui.fmeal)}
+      <label class="field"><span>Anything the photo can't show? (optional)</span><input type="text" id="ai-note" placeholder="e.g. fried in 1 tbsp olive oil; 180 g chicken"></label>
+      <label class="btn primary block">${ICON.camera}Take or choose a photo<input type="file" accept="image/*" id="ai-file" hidden></label>
+      <button type="button" class="btn ghost block" data-action="f-add" data-v="${ui.fmeal}">Back</button>`);
+    $('#ai-file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) plateRun(f); });
+  }
+  async function shrinkPhoto(file, maxEdge) {
+    const url = URL.createObjectURL(file), img = new Image();
+    try {
+      await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
+      const f = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement('canvas'); cv.width = Math.round(img.naturalWidth * f); cv.height = Math.round(img.naturalHeight * f);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      return cv.toDataURL('image/jpeg', 0.85);
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function plateRun(file) {
+    const meal = pickedMeal(), note = ($('#ai-note') || {}).value || '';
+    let dataUrl;
+    try { dataUrl = await shrinkPhoto(file, 1568); } catch (e) { toast('Couldn\'t open that photo.'); return; }
+    const ctl = ui.aiCtl = new AbortController();
+    openSheet(`<h3>Looking at your plate…</h3><img class="aiimg" src="${dataUrl}" alt="Your photo"><p class="sub" id="ai-wait">Claude is estimating each item. This usually takes 10 to 30 seconds.</p>
+      <button type="button" class="btn ghost block" data-action="ai-cancel">Cancel</button>`);
+    try {
+      const res = A.cleanPlate(await A.ask(aiKey(), A.plateRequest(dataUrl.split(',')[1], note.trim()), window.fetch.bind(window), ctl.signal));
+      if (ui.aiCtl !== ctl) return;
+      ui.aiCtl = null;
+      ui.plate = { items: res.items.map(it => Object.assign({ on: true, g: it.grams }, it)), notes: res.notes, meal, img: dataUrl };
+      plateSheet();
+    } catch (e) {
+      if (ui.aiCtl !== ctl) return;
+      ui.aiCtl = null;
+      openSheet(`<h3>No estimate this time</h3><p class="banner warn">${esc(e.name === 'AbortError' ? 'Cancelled.' : e.name === 'TypeError' ? 'Couldn\'t reach Claude. Check your signal and try again.' : e.message)}</p>
+        <button type="button" class="btn primary block" data-action="ai-again">Try again</button><button type="button" class="btn ghost block" data-action="close-sheet">Close</button>`);
+    }
+  }
+  function plateSheet() {
+    const p = ui.plate; if (!p) return;
+    openSheet(`<h3>On your plate</h3><img class="aiimg" src="${p.img}" alt="Your photo">
+      ${p.items.length ? `<p class="small">Claude's estimates. Change the amounts, untick anything you didn't eat, then add.</p>
+      <div id="ai-items">${p.items.map((it, i) => `<div class="airow" data-i="${i}">
+        <label class="aion"><input type="checkbox" ${it.on ? 'checked' : ''} data-ai="on"></label>
+        <div class="grow"><input type="text" class="ainame" value="${esc(it.name)}" data-ai="name" aria-label="Name">
+          <span class="small aimac"></span></div>
+        <label class="aig"><input type="text" inputmode="decimal" value="${F.fmtNum(it.g)}" data-ai="g" aria-label="Grams"><span>g</span></label></div>`).join('')}</div>
+      <p class="aitot" id="ai-tot"></p>` : '<p class="banner warn">Claude didn\'t find any food in that photo.</p>'}
+      ${p.notes ? `<p class="small">${esc(p.notes)}</p>` : ''}
+      ${p.items.length ? mealChips(p.meal) + `<button type="button" class="btn primary block" data-action="ai-plate-add">Add to diary</button>` : ''}
+      <button type="button" class="btn block" data-action="ai-again">Another photo</button>
+      <p class="small" style="margin-top:8px">Photo estimates are rough, often 20 to 30% out either way, mostly from hidden oil and portion size.</p>`);
+    const box = $('#ai-items'); if (!box) return;
+    const upd = () => {
+      let tot = { kcal: 0, protein: 0, carbs: 0, fat: 0 }, n = 0;
+      box.querySelectorAll('.airow').forEach(row => {
+        const it = p.items[+row.dataset.i];
+        it.on = row.querySelector('[data-ai="on"]').checked;
+        it.name = row.querySelector('[data-ai="name"]').value;
+        it.g = Math.max(0, +String(row.querySelector('[data-ai="g"]').value).replace(',', '.') || 0);
+        const v = A.rescale(it, it.g);
+        row.querySelector('.aimac').innerHTML = `${kc(v.kcal)} kcal · P ${gr(v.protein)} · C ${gr(v.carbs)} · F ${gr(v.fat)}${it.confidence === 'low' ? ' · <span class="oddv">unsure</span>' : ''}`;
+        row.classList.toggle('off', !it.on);
+        if (it.on) { n++; Object.keys(tot).forEach(k => { tot[k] += v[k]; }); }
+      });
+      $('#ai-tot').textContent = n ? `${n} item${n === 1 ? '' : 's'}: ${kc(tot.kcal)} kcal · protein ${gr(tot.protein)} g · carbs ${gr(tot.carbs)} g · fat ${gr(tot.fat)} g` : 'Nothing ticked.';
+    };
+    box.addEventListener('input', upd); box.addEventListener('change', upd); upd();
+  }
+  function plateAdd() {
+    const p = ui.plate; if (!p) return;
+    const on = p.items.filter(it => it.on && it.g > 0);
+    if (!on.length) { toast('Tick at least one item.'); return; }
+    const now = Date.now(), meal = pickedMeal(), t = F.entryTime(fDay(), now);
+    on.forEach(it => {
+      const e = F.logQuick(state, Object.assign({ name: it.name.trim() || 'Food' }, A.rescale(it, it.g)), meal, t, now);
+      e.amount = it.g; e.unit = 'g'; e.brand = 'Photo estimate';
+    });
+    ui.plate = null; save(true); closeSheet(); render();
+    toast(`${on.length} item${on.length === 1 ? '' : 's'} added to ${F.MEAL_NAME[meal].toLowerCase()}.`);
+  }
+
+  // What should I eat?
+  function suggestSheet() {
+    if (!aiKey()) return needKey('suggest what to eat');
+    const meal = F.guessMeal(Date.now());
+    ui.fmeal = meal;
+    openSheet(`<h3>What should I eat?</h3><p class="small">Claude looks at what's left of today's targets, what you've eaten and the foods you usually have.</p>
+      ${mealChips(meal)}
+      <label class="field"><span>Anything in mind? (optional)</span><input type="text" id="ai-ask" placeholder="e.g. quick, no cooking; I have eggs, spinach and feta"></label>
+      <button type="button" class="btn primary block" data-action="ai-suggest-go">Suggest 3 ideas</button>
+      <div id="ai-ideas"></div>
+      <button type="button" class="btn ghost block" data-action="close-sheet">Close</button>`);
+  }
+  async function suggestRun() {
+    const box = $('#ai-ideas'); if (!box) return;
+    const now = Date.now(), meal = pickedMeal(), k = F.dayKey(now), ask = ($('#ai-ask') || {}).value || '';
+    const btn = $('[data-action="ai-suggest-go"]'); if (btn) btn.disabled = true;
+    box.innerHTML = '<p class="sub" style="margin:14px 0">Thinking about your day… usually 10 to 30 seconds.</p>';
+    const tok = ui.aiTok = (ui.aiTok || 0) + 1;
+    try {
+      const res = A.cleanIdeas(await A.ask(aiKey(), A.suggestRequest(F.aiContext(state, k, meal, now), ask.trim()), window.fetch.bind(window)));
+      if (tok !== ui.aiTok || !$('#ai-ideas')) return;
+      ui.ideas = { list: res.ideas, meal };
+      box.innerHTML = (res.note ? `<p class="banner">${esc(res.note)}</p>` : '') + res.ideas.map((x, i) => `<div class="idea">
+        <b>${esc(x.name)}</b>
+        <p class="small" style="margin:4px 0 6px">${esc(x.why)}</p>
+        ${x.items.length ? `<ul>${x.items.map(it => `<li>${esc(it)}</li>`).join('')}</ul>` : ''}
+        <div class="row"><span class="small grow">${kc(x.kcal)} kcal · P ${gr(x.protein)} · C ${gr(x.carbs)} · F ${gr(x.fat)}</span><button type="button" class="btn sm" data-action="ai-logidea" data-v="${i}">I ate this</button></div></div>`).join('') +
+        '<p class="small">Ideas, not medical advice. Values are Claude\'s estimates.</p>';
+    } catch (e) {
+      if (tok !== ui.aiTok || !$('#ai-ideas')) return;
+      box.innerHTML = `<p class="banner warn">${esc(e.name === 'TypeError' ? 'Couldn\'t reach Claude. Check your signal and try again.' : e.message)}</p>`;
+    } finally { const b2 = $('[data-action="ai-suggest-go"]'); if (b2) { b2.disabled = false; b2.textContent = 'Suggest 3 more'; } }
+  }
+  function ideaLog(i) {
+    const x = ui.ideas && ui.ideas.list[i]; if (!x) return;
+    const now = Date.now(), meal = pickedMeal();
+    const e = F.logQuick(state, { name: x.name, kcal: x.kcal, protein: x.protein, carbs: x.carbs, fat: x.fat }, meal, F.entryTime(F.dayKey(now), now), now);
+    e.brand = 'Claude idea';
+    save(true); render(); toast(`Added to ${F.MEAL_NAME[meal].toLowerCase()}. Tap it in the diary to adjust.`);
+  }
+
   /* food: targets and calculator (Setup) */
   function targetsPanel() {
     const tg = F.targets(state);
@@ -1598,6 +1745,9 @@
       <h4>Food targets</h4>
       ${targetsPanel()}
 
+      <h4 id="ai-setup">Claude: plate photos and meal ideas</h4>
+      ${aiPanel()}
+
       <h4>Your exercises</h4>
       <div class="panel">
         ${excluded.length ? `<p class="lbl">Never suggested</p>${excluded.map(id => `<div class="check"><span class="grow">${esc(ex(id) ? ex(id).name : id)}</span><button type="button" class="btn" style="min-height:38px" data-action="unexclude" data-ex="${id}">Bring back</button></div>`).join('')}<div class="rule"></div>` : ''}
@@ -1626,7 +1776,7 @@
           <button type="button" class="btn block danger" data-action="erase">Erase all data</button>
         </div>
       </div>
-      <p class="small" style="margin:18px 0">Rebuild 1.7. Session and stretch plans are general training guidance, not medical advice.</p>`;
+      <p class="small" style="margin:18px 0">Rebuild 1.8. Session and stretch plans are general training guidance, not medical advice.</p>`;
   }
 
   async function backup() {
@@ -1800,6 +1950,19 @@
       case 'f-again': { const hit = F.findEntry(state, el.dataset.id); if (hit) { const now = Date.now(); F.copyEntries(state, [hit.e], F.dayKey(now), hit.e.meal, now); save(true); closeSheet(); render(); toast('Added to today.'); } break; }
       case 'f-new': foodForm(null); break;
       case 'f-scan': scanSheet(); break;
+      case 'ai-photo': photoSheet(); break;
+      case 'ai-cancel': if (ui.aiCtl) ui.aiCtl.abort(); ui.aiCtl = null; photoSheet(); break;
+      case 'ai-again': photoSheet(); break;
+      case 'ai-plate-add': plateAdd(); break;
+      case 'ai-suggest': suggestSheet(); break;
+      case 'ai-suggest-go': suggestRun(); break;
+      case 'ai-logidea': ideaLog(+v); break;
+      case 'ai-savekey': {
+        const k2 = ($('#ai-key') || {}).value.trim();
+        if (!/^sk-ant-[\w-]{20,}$/.test(k2)) { toast('That doesn\'t look like a Claude API key. It starts with sk-ant-.'); break; }
+        localStorage.setItem(AI_KEY, k2); render(); toast('Key saved on this phone.'); break;
+      }
+      case 'ai-forget': if (confirm('Remove the Claude API key from this phone?')) { localStorage.removeItem(AI_KEY); render(); toast('Key removed.'); } break;
       case 'sc-type': {
         const c = F.checkBarcode($('#sc-code').value);
         if (!c) { toast('Type all the numbers under the bars (8, 12 or 13 digits).'); $('#sc-code').focus(); break; }
@@ -1899,6 +2062,7 @@
           const now = Date.now();
           const gone = state.sessions.map(x => ({ id: x.id, t: now })).concat((state.mobility || []).map(x => ({ id: x.id, t: now }))).concat((state.hips || []).map(x => ({ id: x.id, t: now }))).concat(state.deleted || []);
           player = null; tickStretch();
+          try { localStorage.removeItem(AI_KEY); } catch (e) { /* ignore */ }
           state = E.newState();
           if (inCloud) { state.deleted = gone; state.profileUpdatedAt = now; state.activeUpdatedAt = now; }
           save(true); render(); toast(inCloud ? 'All data erased here and in the cloud.' : 'All data erased.');
@@ -1991,6 +2155,7 @@
       if (!(val >= 0) || String(t.value).trim() === '') { toast('Enter a number.'); t.value = F.fmtNum(key === 'waterMl' ? F.targets(state)[key] / 1000 : F.targets(state)[key]); return; }
       state.settings.targets = Object.assign(F.targets(state), { [key]: key === 'waterMl' ? Math.round(val * 1000) : val }); save();
     }
+    else if (t.id === 'ai-notes') { state.settings.foodNotes = t.value.trim(); state.profileUpdatedAt = Date.now(); save(); toast('Saved.'); }
     else if (t.dataset.action === 'progress-ex') { ui.progressEx = t.value; save(); renderProgress(); }
     else if (t.dataset.action === 'restore' && t.files && t.files[0]) {
       const r = new FileReader();

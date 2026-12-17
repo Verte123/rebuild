@@ -106,7 +106,7 @@ p { margin: 0 0 8px; }
 .seg button[aria-pressed="true"] { background: var(--raised); color: var(--accent); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 label.field { display: block; margin: 10px 0; }
 label.field > span { display: block; font-size: 14px; color: var(--ink-2); margin-bottom: 4px; }
-input[type=text], input[type=number], select, textarea {
+input[type=text], input[type=password], input[type=number], select, textarea {
   width: 100%; min-height: 46px; border-radius: var(--r-ctl); border: 1px solid var(--line);
   background: var(--raised); padding: 0 12px; font-size: 16px;
 }
@@ -475,6 +475,21 @@ label.field.tgt > span.row { display: flex; align-items: center; gap: 6px; margi
 .fsearch { display: flex; gap: 8px; margin-top: 6px; }
 .fsearch input { flex: 1; min-width: 0; margin: 0; }
 .fsearch .btn { flex: none; padding: 0 14px; gap: 6px; }
+.fquick { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 6px; }
+.fquick .pill { padding: 0 10px; font-size: 13.5px; }
+.aiimg { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; margin: 10px 0; }
+.airow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.airow.off .ainame, .airow.off .aimac { opacity: .45; }
+.aion input { width: 22px; height: 22px; accent-color: var(--accent); }
+.airow input.ainame { width: 100%; min-height: 0; padding: 2px 0; border: 0; background: none; color: var(--ink); font-weight: 600; font-size: 16px; }
+.aimac { display: block; margin: 0; }
+.aig { display: flex; align-items: center; gap: 4px; }
+.aig input { width: 64px; min-height: 40px; text-align: right; padding: 0 8px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--raised); color: var(--ink); font-size: 16px; }
+.aig span { color: var(--muted); font-size: 14px; }
+.aitot { font-weight: 700; margin: 10px 0; }
+.idea { background: var(--raised); border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+.idea ul { margin: 0 0 8px; padding-left: 18px; font-size: 14px; }
+#ai-notes { width: 100%; border-radius: var(--r-ctl); border: 1px solid var(--line); background: var(--raised); color: var(--ink); padding: 10px 12px; font: inherit; font-size: 16px; }
 .oddv { font-style: normal; font-weight: 700; color: var(--warn); }
 
 .panel.tight .statline { gap: 14px; }
@@ -530,6 +545,7 @@ label.field.tgt > span.row { display: flex; align-items: center; gap: 6px; margi
 <script src="hip.js"></script>
 <script src="food.js"></script>
 <script src="barcode.js"></script>
+<script src="ai.js"></script>
 <script src="firebase.js"></script>
 <script src="cloud-config.js"></script>
 <script src="cloud.js"></script>

@@ -6,7 +6,7 @@ Rebuild is a small web app that builds a gym session to fit the time you have, p
 
 **What is in the folder**
 
-`index.html`, `app.js`, `engine.js`, `guides.js`, `stretch.js`, `hip.js`, `food.js` and `barcode.js` are the app itself. `cloud.js`, `firebase.js` and `cloud-config.js` handle cloud saving. `sw.js` and `manifest.webmanifest` let it install to the home screen and work without signal. The `icons` folder holds the app icon. (The `fonts` folder is no longer used: the app now uses the iPhone's own rounded font.) This file is only instructions and is not needed by the app.
+`index.html`, `app.js`, `engine.js`, `guides.js`, `stretch.js`, `hip.js`, `food.js`, `barcode.js` and `ai.js` are the app itself. `cloud.js`, `firebase.js` and `cloud-config.js` handle cloud saving. `sw.js` and `manifest.webmanifest` let it install to the home screen and work without signal. The `icons` folder holds the app icon. (The `fonts` folder is no longer used: the app now uses the iPhone's own rounded font.) This file is only instructions and is not needed by the app.
 
 **Step 1: put it on GitHub Pages (about ten minutes, easiest on your PC)**
 
@@ -96,4 +96,8 @@ The Food tab shows the day's calories, protein, carbs and fat as rings, with sat
 **Barcodes and Open Food Facts**
 
 In Add food, Scan opens the camera: hold the barcode level with the line in the box and it is read on the phone itself (EAN-13, UPC-A and EAN-8, the codes on UK food). If the camera can't be used, type the numbers or read a photo. A food you have already saved is found straight away; otherwise the barcode is looked up on Open Food Facts (openfoodfacts.org), a free database of food labels. Typing a name and pressing Search (or the button under your own foods) searches Open Food Facts for UK products, with an option to include other countries. Only the barcode or the search words are sent. Products you have looked up are kept on the phone, so they work again without signal. Values come from volunteers, so the app flags products whose calories don't match their protein, carbs and fat. A barcode that isn't found opens New food with the number filled in, so it is recognised next time. Salt is now tracked too, against the NHS adult maximum of 6 g a day.
+
+**Plate photos and meal ideas (Claude)**
+
+Add food › Photo sends a photo of your plate to Claude, which lists each item with an estimated weight and nutrients; change the amounts or untick items, then add them. "What should I eat?" on the Food tab sends today's targets, what you have logged and the foods you usually eat, and returns three ideas that fit what is left; "I ate this" logs one. Both need your own Claude API key from console.anthropic.com, pasted into Setup › Claude. The key is stored on that phone only: it is not in cloud saving or backups, and Erase all data removes it. Each request costs a few pence on your Claude account, so set a monthly spend limit in the Console. The app uses Claude Opus 5.5 with a server-side fallback model if a request is declined. Photo estimates are rough, often 20 to 30% out.
 

@@ -369,6 +369,26 @@
     return (10 - sum % 10) % 10 === +d[d.length - 1] ? d : null;
   }
 
+  /* ------------------------------------------------------------ for Claude */
+  // Plain-text picture of the day for meal suggestions: targets, what's eaten, what's left, usual foods.
+  function aiContext(state, k, meal, now) {
+    const tg = targets(state), t = dayTotals(state, k), es = entriesOn(state, k).filter(e => e.kind !== 'water');
+    const left = x => Math.round(tg[x] - t.n[x]);
+    const time = new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    const trained = (state.sessions || []).some(s => s && (s.end || s.start) && dayKey(s.end || s.start) === k);
+    const usual = ((state.food && state.food.foods) || []).filter(f => !f.hidden && f.per100 && f.per100.kcal != null)
+      .sort((a, b) => (b.fav ? 1e6 : 0) + (b.uses || 0) - ((a.fav ? 1e6 : 0) + (a.uses || 0))).slice(0, 30)
+      .map(f => { const sv = f.serving, amt = sv ? sv.size : 100, n = forAmount(f, amt), u = f.liquid ? 'ml' : 'g';
+        return `- ${f.name}${f.brand ? ' (' + f.brand + ')' : ''}: ${sv ? `1 ${sv.label || 'serving'} = ${fmtNum(amt)} ${u}` : `100 ${u}`}, ${Math.round(n.kcal)} kcal, P ${g(n.protein)} g, C ${g(n.carbs)} g, F ${g(n.fat)} g`; });
+    const notes = String((state.settings && state.settings.foodNotes) || '').trim();
+    return `It is ${time} on ${new Date(keyToTime(k)).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. The next meal is ${MEAL_NAME[meal] ? MEAL_NAME[meal].toLowerCase() : 'a snack'}.${trained ? ' They did a gym session today.' : ''}
+Daily targets: ${tg.kcal} kcal, protein at least ${tg.protein} g, carbs ${tg.carbs} g, fat ${tg.fat} g, saturated fat at most ${tg.sat} g, fibre at least ${tg.fibre} g, sugars at most ${tg.sugars} g, salt at most ${tg.salt} g.
+Eaten so far today: ${Math.round(t.n.kcal)} kcal, protein ${g(t.n.protein)} g, carbs ${g(t.n.carbs)} g, fat ${g(t.n.fat)} g, saturated fat ${g(t.n.sat)} g, fibre ${g(t.n.fibre)} g, sugars ${g(t.n.sugars)} g, salt ${g(t.n.salt)} g.
+Left today: ${left('kcal')} kcal, protein ${left('protein')} g, carbs ${left('carbs')} g, fat ${left('fat')} g, saturated fat ${left('sat')} g, sugars ${left('sugars')} g, salt ${fmtNum(tg.salt - t.n.salt)} g.
+${es.length ? 'Logged today:\n' + es.map(e => `- ${MEAL_NAME[e.meal] || ''}: ${e.name}${e.amount ? ', ' + g(e.amount) + ' ' + (e.unit || '') : ''} (${Math.round(e.n.kcal)} kcal)`).join('\n') : 'Nothing logged yet today.'}
+${usual.length ? 'Foods they often eat:\n' + usual.join('\n') : ''}${notes ? '\nAbout them: ' + notes : ''}`;
+  }
+
   /* ------------------------------------------------------------ text */
   function fmtNum(v) { return (Math.round(v * 10) / 10).toString(); }
   function g(v) { v = v || 0; return v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString(); }
@@ -400,6 +420,6 @@
     unitsOf, ethanolKcal, weekUnits,
     upsertFood, sameBarcode, logFood, logQuick, logDrink, logWater, findEntry, updateEntry, removeEntry, copyEntries, previousMeal,
     saveMeal, mealNutrients, logMeal, norm, search, recentEntries, series, averages, calculate, fmtNum, g, summaryText, csv,
-    OFF_FIELDS, fromOFF, servingLabel, cleanBrand, checkBarcode, oddCalories
+    OFF_FIELDS, fromOFF, servingLabel, cleanBrand, checkBarcode, oddCalories, aiContext
   };
 });
